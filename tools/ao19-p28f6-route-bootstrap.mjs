@@ -162,6 +162,7 @@ async function requireActualTrustedEv9Observation(token, candidateSha) {
   const candidates = listing.workflow_runs.filter(run =>
     run.path === EV9_WORKFLOW_PATH && run.workflow_id === EV9_WORKFLOW_ID &&
     run.event === 'pull_request_target' &&
+    run.status === 'completed' && run.conclusion === 'success' &&
     [candidateSha, EV9_TRUSTED_BASE_SHA].includes(run.head_sha) &&
     (!Array.isArray(run.pull_requests) || run.pull_requests.length === 0 ||
       run.pull_requests.some(p => p.number === PR)));
