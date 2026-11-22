@@ -59,3 +59,19 @@ for *separate* owner-authorized merge. No P28-G9 roadmap change,
 merger, deployment, signing, or waiver occurs here.
 
 The standalone owner-promotion gate fails if either browser matrix job is absent; it verifies the trusted independent source job and publication log as well as the real pull_request_target EV-9 observer, and checks the patch-module Git blob before dynamic import. An owner-authored approval after review is not a merge by itself.
+
+## Independent review corrections
+
+The trusted pull-request route requires GitHub comparison ancestry and a complete
+base-to-head object inventory, including unchanged roadmap blobs. PR file lists
+alone are insufficient because they are merge-base-relative. A disposable Git
+worktree executes the generated selector against real pinned PR #449 objects,
+proves P28-F6 selection and P28-G9 fallback, and rejects diverged history and
+extra paths. No proposed protected files are installed into the actual candidate.
+
+A read-only PR workflow authenticates the actual trusted EV-9 observer job and
+exact log marker; its receipt includes source run/job IDs and candidate/base SHA
+in the artifact name for the existing reviewer collector. This is evidence
+transport, not trusted review or promotion authority. The privileged helper
+independently queries and authenticates the actual observer again before any
+protected-source write. No protected reviewer or acceptance gate is weakened.

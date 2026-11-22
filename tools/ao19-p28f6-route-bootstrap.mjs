@@ -3,7 +3,7 @@
 // code with a write-capable token. Privileged execution requires fresh owner
 // authorization on reviewed and merged AO-19 preparation PR #450.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -14,15 +14,15 @@ const OWNER = 'papa4568', REPO = OWNER + '/ironshade-vector', PR = 450;
 const BRANCH = 'security/ao19-p28f6-review-route';
 const NEW = Object.freeze({
   'agent/tools/candidate-evidence.mjs': 'bf0d48a922dbe482c93732c262e38a32bc831711',
-  'agent/tools/p28f6-hotfix-review-contract.mjs': 'eb84b567ca9c6e6e5a2cbb0221a26772def0f0ca',
+  'agent/tools/p28f6-hotfix-review-contract.mjs': '4dada25068b78aae772e211708c4cd683dc10baf',
   'agent/tools/select-review-task.mjs': 'f4c6f1515a307f901b02fffa3d36dd94418dd39c',
-  'agent/tools/trusted-independent-review-v3.mjs': 'd4e84312a96277be4d4509c44cd0c1a73b1108a5',
+  'agent/tools/trusted-independent-review-v3.mjs': '6925bb5677f1617d13d7963275a37f5d4493c1f5',
 });
 const SHA = /^[0-9a-f]{40}$/;
 const PATCH_PATH = 'tools/ao19-p28f6-route-patches.mjs';
-const PATCH_SHA = 'f0fc1564de8253069d9d51fe49ec8469fb0072eb';
+const PATCH_SHA = 'ae91c490a40f92c7c3df3ce5c862997222f01364';
 const CONTRACT_PATH = 'tools/ao19-p28f6-contract.staged.mjs';
-const CONTRACT_SHA = 'eb84b567ca9c6e6e5a2cbb0221a26772def0f0ca';
+const CONTRACT_SHA = '4dada25068b78aae772e211708c4cd683dc10baf';
 const BASE_BLOBS = Object.freeze({
   'agent/tools/select-review-task.mjs': '71f5eccdf3a6b9d0ac8cbdb23c62ae202b306cdf',
   'agent/tools/candidate-evidence.mjs': '509de6365c1c72eb4e897177758091d9d24ff58a',
@@ -179,7 +179,7 @@ async function requireActualTrustedEv9Observation(token, candidateSha) {
     verifyActualTrustedEv9Observation({
       run, jobs: actual, logs, candidateSha,
     });
-    verified.push(run.id);
+    verified.push({ runId: run.id, jobId: actual[0].id, candidateSha, trustedBaseSha: EV9_TRUSTED_BASE_SHA, marker: ev9SuccessMarker(candidateSha) });
   }
   ok(verified.length === 1,
     'expected exactly one authenticated successful trusted-base EV-9 job for PR #450 and candidate ' +
@@ -187,6 +187,34 @@ async function requireActualTrustedEv9Observation(token, candidateSha) {
   return verified[0];
 }
 
+// Read-only evidence delivery for the existing v4 reviewer, whose supplemental
+// collector includes PR-run artifacts but not pull_request_target job logs.
+// No permission to promote, publish reviews, or mutate Git is used here.
+// Promotion independently repeats authentication; this receipt is not authority.
+async function observeForReview() {
+  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? '', 'utf8'));
+  const candidate = event.pull_request?.head?.sha;
+  ok(process.env.GITHUB_EVENT_NAME === 'pull_request' && event.number === PR &&
+    event.pull_request?.number === PR && event.repository?.full_name === REPO &&
+    event.pull_request?.base?.sha === EV9_TRUSTED_BASE_SHA &&
+    event.pull_request?.head?.repo?.full_name === REPO &&
+    event.pull_request?.head?.ref === BRANCH && SHA.test(candidate ?? ''),
+  'read-only EV-9 evidence requires exact AO-19 PR event');
+  let result;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    try {
+      result = await requireActualTrustedEv9Observation(process.env.GITHUB_TOKEN, candidate);
+      break;
+    } catch (error) {
+      if (!String(error.message).includes('observed=0') || attempt === 11) throw error;
+      await new Promise(resolve => setTimeout(resolve, 10000));
+    }
+  }
+  ok(Number.isSafeInteger(result?.runId) && Number.isSafeInteger(result?.jobId), 'invalid EV-9 source identities');
+  writeFileSync('ao19-ev9-observation.json', JSON.stringify(result, null, 2) + '\n');
+  appendFileSync(process.env.GITHUB_OUTPUT, 'run_id=' + result.runId + '\njob_id=' + result.jobId + '\n');
+  console.log(result.marker + ' run=' + result.runId + ' job=' + result.jobId);
+}
 function reviewerSourceProvenance({ run, jobs, logs, comment, verdict, sha }) {
   ok(run.workflow_id === 380851235 &&
     run.path === '.github/workflows/ao6-trusted-independent-review.yml' &&
@@ -286,9 +314,9 @@ async function promote() {
   technicalProof(jobs.jobs);
   const ao = await github('/actions/workflows/agent-orchestration.yml/runs?event=pull_request&head_sha=' + candidate + '&per_page=100', token);
   exactRun(ao, candidate, 'Agent Orchestration');
-  const trustedEv9RunId = await requireActualTrustedEv9Observation(token, candidate);
+  const trustedEv9 = await requireActualTrustedEv9Observation(token, candidate);
   console.log('AO19_TRUSTED_EV9_VERIFIER_PROVENANCE_PASS run=' +
-    trustedEv9RunId + ' candidate=' + candidate);
+    trustedEv9.runId + ' candidate=' + candidate);
   const reviewedComment = await independentProof(token, candidate);
   const comments = await github('/issues/' + PR + '/comments?per_page=100', token);
   verifyOwnerMergeAuthorization({ comments, sha: candidate, pull: pr,
@@ -476,8 +504,9 @@ async function selfTest() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   (async () => {
     if (process.argv[2] === 'self-test') await selfTest();
+    else if (process.argv[2] === 'observe-for-review') await observeForReview();
     else if (process.argv[2] === 'promote') await promote();
-    else throw new Error('expected self-test or promote');
+    else throw new Error('expected self-test, observe-for-review or promote');
   })().catch(e => {
     console.error('AO19_BOOTSTRAP_FAIL ' + e.message);
     process.exitCode = 1;

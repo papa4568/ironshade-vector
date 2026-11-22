@@ -26,8 +26,11 @@ bad({ files: files.map((f, i) => i ? f : { ...f, status: 'renamed' }) });
 bad({ files: files.map((f, i) => i ? f : { ...f, path: 'agent/tools/select-review-task.mjs' }) });
 const pull = { number: HOTFIX_PR, state: 'open', head: { sha: headSha, ref: HOTFIX_BRANCH, repo: { full_name: HOTFIX_REPO } }, base: { sha: baseSha, ref: 'main' } };
 const mapped = files.map(f => ({ filename: f.path, sha: f.sha, status: f.status }));
-const headTree = { truncated: false, tree: files.map(f => ({ path: f.path, mode: f.mode, type: f.type, sha: f.sha })) };
-assert.equal(verifyPinnedHotfixPull({ pull, files: mapped, candidateSha: headSha, baseSha, headTree }).id, 'P28-F6');
+const unrelated = { path: 'docs/content-roadmap.md', mode: '100644', type: 'blob', sha: 'c'.repeat(40) };
+const headTree = { truncated: false, tree: [...files.map(f => ({ path: f.path, mode: f.mode, type: f.type, sha: f.sha })), unrelated] };
+const baseTree = { truncated: false, tree: headTree.tree.map(e => e.path === unrelated.path ? e : { ...e, sha: baseSha }) };
+const comparison = { base_commit: { sha: baseSha }, merge_base_commit: { sha: baseSha }, status: 'ahead', behind_by: 0, ahead_by: 1 };
+assert.equal(verifyPinnedHotfixPull({ pull, files: mapped, candidateSha: headSha, baseSha, headTree, baseTree, comparison }).id, 'P28-F6');
 for (const patch of [
   { pull: { ...pull, number: 445 } },
   { pull: { ...pull, base: { ...pull.base, sha: headSha } } },
@@ -36,8 +39,15 @@ for (const patch of [
   { files: mapped.map((f, i) => i ? f : { ...f, sha: baseSha }) },
   { files: [...mapped, mapped[0]] },
   { headTree: { ...headTree, truncated: true } },
+  { baseTree: { ...baseTree, truncated: true } },
+  { comparison: { ...comparison, merge_base_commit: { sha: 'd'.repeat(40) }, status: 'diverged', behind_by: 1 } },
+  { comparison: { ...comparison, base_commit: { sha: 'd'.repeat(40) } } },
+  { headTree: { ...headTree, tree: headTree.tree.map(e => e.path === unrelated.path ? { ...e, sha: 'd'.repeat(40) } : e) } },
+  { baseTree: { ...baseTree, tree: [...baseTree.tree, { path: 'hidden.txt', type: 'blob', mode: '100644', sha: baseSha }] } },
+  { headTree: { ...headTree, tree: [...headTree.tree, unrelated] } },
+  { baseTree: { ...baseTree, tree: baseTree.tree.map((e,i) => i ? e : { ...e, mode: '120000' }) } },
   { headTree: { ...headTree, tree: headTree.tree.map((entry, i) => i ? entry : { ...entry, mode: '100755' }) } },
   { headTree: { ...headTree, tree: headTree.tree.slice(1) } },
-]) assert.throws(() => verifyPinnedHotfixPull({ pull, files: mapped, candidateSha: headSha, baseSha, headTree, ...patch }));
+]) assert.throws(() => verifyPinnedHotfixPull({ pull, files: mapped, candidateSha: headSha, baseSha, headTree, baseTree, comparison, ...patch }));
 assert.equal(maybePinnedHotfixReview({ baseRef: baseSha, headRef: headSha, eventPath: undefined }), null);
 console.log('AO19_P28F6_ONE_PR_OBJECT_PIN_REGRESSIONS_PASS');

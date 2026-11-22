@@ -69,7 +69,7 @@ function command(args) {
 export function verifyPinnedHotfixGit({ baseRef, headRef, event }) {
   assert(event?.action !== 'closed', 'closed PR event is not a hotfix review');
   const pr = event?.pull_request;
-  assert(pr && (event.number === HOTFIX_PR || pr.number === HOTFIX_PR), 'hotfix PR event is missing');
+  assert(pr?.number === HOTFIX_PR && (event.number === undefined || event.number === HOTFIX_PR), 'hotfix PR event is missing or inconsistent');
   assert(pr.base?.ref === 'main', 'hotfix must target main');
   assert(pr.base?.sha === baseRef && pr.head?.sha === headRef, 'event base/head differs from Git checkout');
   assert(pr.head?.repo?.full_name === HOTFIX_REPO, 'hotfix PR must originate in reviewed repository');
@@ -82,7 +82,7 @@ export function verifyPinnedHotfixGit({ baseRef, headRef, event }) {
     const match = raw.match(/^(\d+)\s+(\w+)\s+([a-f0-9]{40})\t(.+)$/);
     assert(match && match[4] === path, 'hotfix target file absent: ' + path);
     const fromBase = command(['ls-tree', baseRef, '--', path]);
-    assert(fromBase, 'hotfix path did not exist in trusted base: ' + path);
+    assert(/^100644\s+blob\s+[a-f0-9]{40}\t/.test(fromBase), 'hotfix base path must be an existing regular blob: ' + path);
     return { path, mode: match[1], type: match[2], sha: match[3], status: 'modified' };
   });
   return verifyPinnedHotfixIdentity({
@@ -109,14 +109,55 @@ export function candidatePinnedHotfixTask({ baseRef, eventPath }) {
   assert(selection?.taskId === HOTFIX_TASK_ID, 'candidate has no authorized P28-F6 hotfix review identity');
   return HOTFIX_TASK;
 }
-export function verifyPinnedHotfixPull({ pull, files, candidateSha, baseSha, headTree }) {
+// GitHub PR files are merge-base-relative, not necessarily current-base-relative.
+// Require the API's immutable compare ancestry AND a complete independent
+// base/head object inventory. Never credit a PR file list alone.
+function completeTreeMap(tree, label) {
+  assert(tree?.truncated === false && Array.isArray(tree.tree), label + ' needs complete Git object tree');
+  const entries = new Map();
+  for (const entry of tree.tree) {
+    assert(typeof entry.path === 'string' && entry.path.length &&
+      !entries.has(entry.path), label + ' duplicate or invalid path');
+    checkSha(entry.sha, label + ' object');
+    assert(typeof entry.mode === 'string' && typeof entry.type === 'string', label + ' invalid object');
+    entries.set(entry.path, entry);
+  }
+  return entries;
+}
+export function verifyPinnedHotfixPull({ pull, files, candidateSha, baseSha, headTree, baseTree, comparison }) {
   assert(pull?.number === HOTFIX_PR && pull?.base?.ref === 'main', 'trusted reviewer PR/base mismatch');
   assert(pull.head?.repo?.full_name === HOTFIX_REPO, 'trusted reviewer source repository mismatch');
   assert(pull.base.sha === baseSha && pull.head.sha === candidateSha, 'trusted reviewer exact SHA/base mismatch');
   assert(pull.head.ref === HOTFIX_BRANCH, 'trusted reviewer branch mismatch');
   assert(pull.state === 'open', 'cannot review a closed hotfix');
-  assert(headTree?.truncated === false && Array.isArray(headTree.tree), 'trusted reviewer needs complete Git object tree');
-  const entries = new Map(headTree.tree.map(entry => [entry.path, entry]));
+  checkSha(baseSha, 'trusted PR base');
+  checkSha(candidateSha, 'exact candidate head');
+  assert(comparison?.base_commit?.sha === baseSha &&
+    comparison.merge_base_commit?.sha === baseSha &&
+    comparison.status === 'ahead' && comparison.behind_by === 0 &&
+    Number.isInteger(comparison.ahead_by) && comparison.ahead_by > 0,
+  'trusted base must be an ancestor of exact candidate');
+  const entries = completeTreeMap(headTree, 'candidate');
+  const original = completeTreeMap(baseTree, 'trusted base');
+  assert(same([...entries.keys()].sort(), [...original.keys()].sort()),
+    'complete base/head path inventory drift');
+  const changed = [];
+  const changedDirectories = [];
+  for (const [path, entry] of entries) {
+    const before = original.get(path);
+    assert(entry.mode === before.mode && entry.type === before.type,
+      'complete base/head object mode/type drift: ' + path);
+    if (entry.sha === before.sha) continue;
+    if (entry.type === 'tree') changedDirectories.push(path);
+    else changed.push(path);
+  }
+  assert(same(changed.sort(), FILES), 'complete base/head changed path inventory drift');
+  for (const path of changedDirectories)
+    assert(changed.some(file => file.startsWith(path + '/')), 'unexplained changed directory object: ' + path);
+  for (const path of FILES)
+    assert(original.get(path)?.mode === '100644' && original.get(path)?.type === 'blob',
+      'hotfix base object is not a regular blob: ' + path);
+  assert(Array.isArray(files), 'trusted reviewer PR file listing unavailable');
   verifyPinnedHotfixIdentity({
     prNumber: pull.number, repo: pull.head.repo.full_name, state: pull.state,
     branch: pull.head.ref, baseSha, headSha: candidateSha,

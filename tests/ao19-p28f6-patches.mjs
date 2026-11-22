@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { HOTFIX_BLOBS, HOTFIX_BRANCH, HOTFIX_REPO } from '../tools/ao19-p28f6-contract.staged.mjs';
 import { selectOrchestrationReviewTask } from '../agent/tools/select-review-task.mjs';
 import {
   REVIEWED_OLD_BLOBS, REVIEWED_NEW_CONTRACT_PATH,
@@ -20,7 +24,7 @@ for (const output of newFiles) {
 const byPath = Object.fromEntries(newFiles.map(f => [f.path, f.content]));
 assert(byPath['agent/tools/select-review-task.mjs'].includes('if (reviewedHotfix) return reviewedHotfix;'));
 assert(byPath['agent/tools/candidate-evidence.mjs'].includes('candidatePinnedHotfixTask({ baseRef'));
-assert(byPath['agent/tools/trusted-independent-review-v3.mjs'].includes('verifyPinnedHotfixPull({ pull, files, headTree, candidateSha, baseSha })'));
+assert(byPath['agent/tools/trusted-independent-review-v3.mjs'].includes('verifyPinnedHotfixPull({ pull, files, headTree, baseTree, comparison, candidateSha, baseSha })'));
 assert(!byPath['agent/tools/select-review-task.mjs'].includes('P28-G9') ||
   old['agent/tools/select-review-task.mjs'].includes('P28-G9'),
   'new route must not reorder or alter the existing product fallback');
@@ -51,6 +55,58 @@ const hotfixPosition = selector.indexOf('const reviewedHotfix = maybePinnedHotfi
 const productPosition = selector.indexOf('let product;');
 assert(orchestrationPosition >= 0 && orchestrationPosition < hotfixPosition &&
   hotfixPosition < productPosition, 'new selector must evaluate verified AO closeout, then pinned hotfix, then normal product fallback');
+
+// Execute the actual generated selector in a disposable Git worktree, using
+// the real reviewed PR #449 file objects (never execute their code). Simulate
+// promotion/closeout, rebased hotfix and a diverged or overbroad candidate.
+const fixtureRoot = mkdtempSync(join(tmpdir(), 'ao19-selector-'));
+const fixture = join(fixtureRoot, 'checkout');
+const eventPath = join(fixtureRoot, 'event.json');
+const git = (args, cwd = fixture, input) => execFileSync('git', args, {
+  cwd, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
+}).trim();
+const reviewedHotfix = '064220da79b6841669a69a9b0866f1748105f42c';
+let worktreeAdded = false;
+try {
+  assert.equal(git(['rev-parse', reviewedHotfix + '^{commit}'], process.cwd()), reviewedHotfix);
+  git(['worktree', 'add', '--detach', fixture, 'HEAD'], process.cwd());
+  worktreeAdded = true;
+  for (const output of newFiles) writeFileSync(join(fixture, output.path), output.content);
+  git(['add', '--', ...newFiles.map(x => x.path)]);
+  git(['-c', 'user.name=AO19 fixture', '-c', 'user.email=ao19@example.invalid', 'commit', '-m', 'Disposable proposed promotion']);
+  const base = git(['rev-parse', 'HEAD']);
+  const paths = Object.keys(HOTFIX_BLOBS);
+  for (const [path, sha] of Object.entries(HOTFIX_BLOBS))
+    assert.equal(git(['rev-parse', reviewedHotfix + ':' + path]), sha);
+  git(['restore', '--source=' + reviewedHotfix, '--staged', '--worktree', '--', ...paths]);
+  git(['-c', 'user.name=AO19 fixture', '-c', 'user.email=ao19@example.invalid', 'commit', '-m', 'Disposable pinned P28-F6 rebase']);
+  const head = git(['rev-parse', 'HEAD']);
+  const select = (baseSha, headSha, number = 449) => {
+    writeFileSync(eventPath, JSON.stringify({ action: 'synchronize', number,
+      pull_request: { number, state: 'open', base: { ref: 'main', sha: baseSha },
+        head: { ref: HOTFIX_BRANCH, sha: headSha, repo: { full_name: HOTFIX_REPO } } } }));
+    return JSON.parse(execFileSync(process.execPath, ['agent/tools/select-review-task.mjs', '--json'], {
+      cwd: fixture, encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_PATH: eventPath },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }));
+  };
+  assert.deepEqual(select(base, head), {
+    taskId: 'P28-F6', source: 'agent/tools/p28f6-hotfix-review-contract.mjs', mode: 'product-hotfix',
+  });
+  assert.equal(select(base, head, 445).taskId, 'P28-G9');
+  const tree = git(['rev-parse', head + '^{tree}']);
+  const diverged = git(['-c', 'user.name=AO19 fixture', '-c', 'user.email=ao19@example.invalid',
+    'commit-tree', tree, '-p', base + '^'], fixture, 'Disposable non-descendant head\n');
+  assert.throws(() => select(base, diverged));
+  writeFileSync(join(fixture, 'ao19-unreviewed.txt'), 'unexpected scope\n');
+  git(['add', 'ao19-unreviewed.txt']);
+  git(['-c', 'user.name=AO19 fixture', '-c', 'user.email=ao19@example.invalid', 'commit', '-m', 'Disposable extra path']);
+  assert.throws(() => select(base, git(['rev-parse', 'HEAD'])));
+  console.log('AO19_REAL_PROMOTED_SELECTOR_GIT_HISTORY_PASS');
+} finally {
+  if (worktreeAdded) git(['worktree', 'remove', '--force', fixture], process.cwd());
+  rmSync(fixtureRoot, { recursive: true, force: true });
+}
 
 const bootstrap = readFileSync('tools/ao19-p28f6-route-bootstrap.mjs', 'utf8');
 assert(!bootstrap.includes("from './ao19-p28f6-route-patches.mjs'"),
