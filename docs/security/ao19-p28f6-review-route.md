@@ -53,6 +53,35 @@ agent files while deleting itself in the same non-force commit.
 The helper never executes candidate code with privileged GitHub access.
 The workflow file remains inert after helper deletion.
 
+### Stale command and current-main drift safeguards
+
+The one-shot promotion command is accepted only for the immutable `created`
+event from PR #450's owner, tied to its original GitHub comment ID. The
+privileged bootstrap independently re-fetches that comment from GitHub with
+read-only issue permission before other authorization work **and again
+immediately before updating main**. It rejects a deleted command, an edited
+command (including one edited back to its original text), identity/issue ID
+changes, future-dated commands, and any command older than 30 minutes. The
+promotion command must have been created **after** the reviewed PR merge.
+Queued executions and manually rerun workflows do not bypass these checks.
+
+Before protected writes, the helper verifies via GitHub's immutable commit
+compare API that the original PR #450 merge commit is still an ancestor of
+the exact checked-out current main commit. It validates the current
+`agent/task-graph.json` and `docs/content-roadmap.md` Git blob identities
+against the independently reviewed candidate, requires AO-19 and every
+authoritative AO task to remain `verified`, and preserves the original
+AO/product selection boundary. Reopened AO work, roadmap reordering,
+rewritten/dropped merges or any graph drift **block** promotion and require
+a fresh review rather than guessing which task to select.
+
+The same focused self-test rejects stale, modified or deleted live comments,
+replayed/edited events, diverged or lost-merge ancestry, graph/roadmap
+drift and reactivated AO-19 or sibling AO tasks. These fail-closed guards
+do not replace owner approval, technical CI, independent review, actual
+EV-9 evidence, or the atomic one-time promotion transaction.
+
+
 Only after that separately authorized promotion should PR #449 be
 rebased on trusted main, rebuilt, reviewed as P28-F6 and considered
 for *separate* owner-authorized merge. No P28-G9 roadmap change,

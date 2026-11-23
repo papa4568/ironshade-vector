@@ -29,6 +29,9 @@ const BASE_BLOBS = Object.freeze({
   'agent/tools/trusted-independent-review-v3.mjs': '6feebc5d36e49b6e7f0e8bcadc0980ccbc7d08f6',
 });
 const ok = (x, reason) => assert(x, reason);
+const REVIEWED_GRAPH_SHA = '1bc2bc48d4181b6a8d2f81a14cf978490b2a1450';
+const REVIEWED_ROADMAP_SHA = '108864347670b6e48770d164ce532bd66ee897d9';
+const PROMOTION_COMMENT_MAX_AGE_MS = 30 * 60 * 1000;
 function gitBlobSha(input) {
   const value = Buffer.isBuffer(input) ? input : Buffer.from(input, 'utf8');
   return createHash('sha1').update('blob ' + value.length + '\0').update(value).digest('hex');
@@ -47,6 +50,55 @@ function ownerEvent(event) {
   const match = event.comment?.body?.match(/^\/ao19-promote-p28f6-review 450 ([0-9a-f]{40})$/);
   ok(match, 'exact owner comment must bind reviewed PR SHA');
   return match[1];
+}
+// An old issue_comment created event is never sufficient authority: queued
+// executions and workflow reruns must re-read the ORIGINAL comment live.
+// GitHub's immutable created event, current issue comment and live clock must
+// agree. Deleted, edited, replayed, future-dated and stale commands fail closed.
+export function verifyLiveOwnerPromotionComment({ event, live, now }) {
+  const candidate = ownerEvent(event);
+  const source = event.comment;
+  ok(Number.isSafeInteger(source?.id) && source.id > 0,
+    'promotion event lacks immutable GitHub comment id');
+  const created = Date.parse(source.created_at);
+  ok(Number.isFinite(now) && Number.isFinite(created) && created <= now &&
+    now - created <= PROMOTION_COMMENT_MAX_AGE_MS,
+  'promotion command is stale, future-dated or missing timestamp');
+  ok(live?.id === source.id && live.user?.login === OWNER &&
+    live.author_association === 'OWNER' &&
+    live.issue_url === 'https://api.github.com/repos/' + REPO + '/issues/' + PR &&
+    live.body === source.body && live.created_at === source.created_at &&
+    live.updated_at === source.updated_at &&
+    live.updated_at === live.created_at,
+  'promotion comment was deleted, edited or is no longer the exact live owner command');
+  return candidate;
+}
+// Current main must contain the actual reviewed PR merge, not merely a PR
+// whose API flag says "merged". Freeze the AO closeout graph and product queue
+// to their reviewed Git blob identities; any drift requires a new review.
+export function verifyCurrentMainCloseout({ pull, mainSha, comparison, graphBytes, roadmapBytes }) {
+  const merged = pull?.merge_commit_sha;
+  ok(SHA.test(mainSha ?? '') && SHA.test(merged ?? ''),
+    'missing valid merge/main commit');
+  ok(comparison?.base_commit?.sha === merged &&
+    comparison?.head_commit?.sha === mainSha &&
+    comparison?.merge_base_commit?.sha === merged &&
+    ['ahead', 'identical'].includes(comparison.status) &&
+    comparison.behind_by === 0,
+  'reviewed AO-19 merge is not retained as ancestor of current main');
+  ok(gitBlobSha(graphBytes) === REVIEWED_GRAPH_SHA,
+    'current main AO-19 task graph drifted from reviewed closeout');
+  ok(gitBlobSha(roadmapBytes) === REVIEWED_ROADMAP_SHA,
+    'current main product roadmap drifted from reviewed queue order');
+  const graph = JSON.parse(Buffer.isBuffer(graphBytes) ? graphBytes.toString('utf8') : graphBytes);
+  ok(graph.authority?.authoritativeForPatterns?.includes('AO-*') &&
+    graph.authority?.fallbackQueue === 'docs/content-roadmap.md',
+  'authoritative AO/product queue boundary changed');
+  const aoTasks = graph.tasks?.filter(task => /^AO-/.test(task.id)) ?? [];
+  ok(aoTasks.length > 0 && aoTasks.some(task => task.id === 'AO-19') &&
+    aoTasks.every(task => task.status === 'verified'),
+  'AO-19 closeout is not verified or an AO task would shadow P28-F6 selection');
+  return true;
 }
 function job(jobs, name) {
   const matches = jobs.filter(x => x.name === name);
@@ -298,6 +350,12 @@ export function verifyOwnerMergeAuthorization({ comments, sha, pull, trustedRevi
 async function promote() {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? '', 'utf8'));
   const candidate = ownerEvent(event), token = process.env.GITHUB_TOKEN;
+  const verifyFreshOwnerCommand = async () => verifyLiveOwnerPromotionComment({
+    event, live: await github('/issues/comments/' + event.comment.id, token),
+    now: Date.now(),
+  });
+  // Query the current authenticated GitHub comment, not just event JSON.
+  await verifyFreshOwnerCommand();
   const checkoutSha = process.env.GITHUB_SHA;
   ok(SHA.test(checkoutSha ?? '') &&
     execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() === checkoutSha,
@@ -308,6 +366,14 @@ async function promote() {
   ok(pr.state === 'closed' && pr.merged === true && pr.head?.sha === candidate &&
     pr.head?.ref === BRANCH && pr.head?.repo?.full_name === REPO &&
     pr.base?.ref === 'main', 'reviewed AO-19 candidate is not merged unchanged');
+  ok(Date.parse(event.comment.created_at) > Date.parse(pr.merged_at),
+    'fresh promotion command must be created after reviewed PR was merged');
+  const comparison = await github('/compare/' + pr.merge_commit_sha + '...' + checkoutSha, token);
+  verifyCurrentMainCloseout({
+    pull: pr, mainSha: checkoutSha, comparison,
+    graphBytes: readFileSync('agent/task-graph.json'),
+    roadmapBytes: readFileSync('docs/content-roadmap.md'),
+  });
   const runs = await github('/actions/workflows/pr-candidate.yml/runs?event=pull_request&head_sha=' + candidate + '&per_page=100', token);
   const ci = exactRun(runs, candidate, 'PR Candidate');
   const jobs = await github('/actions/runs/' + ci.id + '/jobs?per_page=100', token);
@@ -342,6 +408,12 @@ async function promote() {
       candidate + '; exact CI: ' + ci.id + '; helper retired atomically.',
     tree: tree.sha, parents: [checkoutSha],
   });
+  // Last privileged action must still be bound to a live, unedited and
+  // unexpired comment and the same main head; no stale queued replay.
+  await verifyFreshOwnerCommand();
+  const finalMain = await github('/git/ref/heads/main', token);
+  ok(finalMain.object?.sha === checkoutSha,
+    'trusted main changed during promotion preparation');
   const pushed = await github('/git/refs/heads/main', token, 'PATCH',
     { sha: commit.sha, force: false });
   ok(pushed.object?.sha === commit.sha, 'protected main promotion ref update failed');
@@ -357,6 +429,60 @@ async function selfTest() {
       body: '/ao19-promote-p28f6-review 450 ' + sha },
   };
   assert.equal(ownerEvent(event), sha);
+  const ownerStamp = '2026-11-15T20:00:00Z';
+  event.comment.id = 900;
+  event.comment.created_at = ownerStamp;
+  event.comment.updated_at = ownerStamp;
+  const live = { ...event.comment,
+    issue_url: 'https://api.github.com/repos/' + REPO + '/issues/' + PR };
+  const freshTime = Date.parse(ownerStamp) + 10_000;
+  const fresh = { event, live, now: freshTime };
+  assert.equal(verifyLiveOwnerPromotionComment(fresh), sha);
+  for (const [name, patch] of Object.entries({
+    deleted: { live: null },
+    wrongId: { live: { ...live, id: 901 } },
+    wrongIssue: { live: { ...live, issue_url: live.issue_url.replace('/450', '/449') } },
+    wrongUser: { live: { ...live, user: { login: 'attacker' } } },
+    wrongAssociation: { live: { ...live, author_association: 'COLLABORATOR' } },
+    editedBody: { live: { ...live, body: live.body + ' --edited' } },
+    editedTime: { live: { ...live, updated_at: '2026-11-15T20:01:00Z' } },
+    changedOriginalEvent: { event: { ...event, comment: { ...event.comment, body: event.comment.body + ' --edited' } } },
+    eventEditTimestamp: { event: { ...event, comment: { ...event.comment, updated_at: '2026-11-15T20:01:00Z' } } },
+    stale: { now: Date.parse(ownerStamp) + PROMOTION_COMMENT_MAX_AGE_MS + 1 },
+    future: { now: Date.parse(ownerStamp) - 1 },
+    missingId: { event: { ...event, comment: { ...event.comment, id: null } } },
+    badTimestamp: { event: { ...event, comment: { ...event.comment, created_at: 'not-a-date' } } },
+  })) assert.throws(() => verifyLiveOwnerPromotionComment({ ...fresh, ...patch }), name);
+  console.log('AO19_LIVE_OWNER_COMMENT_FRESHNESS_REGRESSIONS_PASS');
+  const mainSha = 'd'.repeat(40), mergeSha = 'e'.repeat(40);
+  const graphBytes = readFileSync('agent/task-graph.json');
+  const roadmapBytes = readFileSync('docs/content-roadmap.md');
+  const closeoutArgs = { pull: { merge_commit_sha: mergeSha }, mainSha,
+    comparison: { base_commit: { sha: mergeSha }, head_commit: { sha: mainSha },
+      merge_base_commit: { sha: mergeSha }, status: 'ahead', behind_by: 0 },
+    graphBytes, roadmapBytes };
+  assert.equal(verifyCurrentMainCloseout(closeoutArgs), true);
+  for (const [name, patch] of Object.entries({
+    missingMerge: { pull: {} },
+    differentMerge: { pull: { merge_commit_sha: 'f'.repeat(40) } },
+    lostAncestry: { comparison: { ...closeoutArgs.comparison,
+      merge_base_commit: { sha: 'f'.repeat(40) } } },
+    divergedMain: { comparison: { ...closeoutArgs.comparison,
+      status: 'diverged', behind_by: 1 } },
+    wrongHead: { comparison: { ...closeoutArgs.comparison,
+      head_commit: { sha: 'f'.repeat(40) } } },
+    graphDrift: { graphBytes: Buffer.concat([graphBytes, Buffer.from(' ')]) },
+    roadmapDrift: { roadmapBytes: Buffer.concat([roadmapBytes, Buffer.from(' ')]) },
+    activeAo19: { graphBytes: Buffer.from(JSON.stringify({
+      ...JSON.parse(graphBytes), tasks: JSON.parse(graphBytes).tasks.map(t =>
+        t.id === 'AO-19' ? { ...t, status: 'active' } : t),
+    })) },
+    activeOtherAo: { graphBytes: Buffer.from(JSON.stringify({
+      ...JSON.parse(graphBytes), tasks: JSON.parse(graphBytes).tasks.map(t =>
+        t.id === 'AO-16' ? { ...t, status: 'active' } : t),
+    })) },
+  })) assert.throws(() => verifyCurrentMainCloseout({ ...closeoutArgs, ...patch }), name);
+  console.log('AO19_MAIN_MERGE_AND_CLOSEOUT_REGRESSIONS_PASS');
   for (const patch of [
     { action: 'edited' }, { repository: { full_name: 'attacker/repo' } },
     { issue: { number: 449, pull_request: {} } },
