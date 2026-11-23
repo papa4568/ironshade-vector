@@ -107,7 +107,7 @@ jobs:
         with:
           node-version: '22.23.2'
       - name: Pin reviewed immutable helper Git blob
-        run: test "$(git hash-object tools/ao19-p28f6-route-bootstrap.mjs)" = '15cda3c7872556932090e67a3453ed255440fe5c'
+        run: test "$(git hash-object tools/ao19-p28f6-route-bootstrap.mjs)" = 'a9c7c2e97bd4f586ccb6463b33b583e98e2cf199'
       - name: Self-test exact owner authorization and CI constraints
         run: node tools/ao19-p28f6-route-bootstrap.mjs self-test
       - name: Promote four exact reviewed Git blobs and atomically retire helper

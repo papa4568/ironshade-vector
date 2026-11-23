@@ -104,3 +104,23 @@ in the artifact name for the existing reviewer collector. This is evidence
 transport, not trusted review or promotion authority. The privileged helper
 independently queries and authenticates the actual observer again before any
 protected-source write. No protected reviewer or acceptance gate is weakened.
+
+## Reviewed base queue and destination repository guard
+
+The one-shot P28-F6 review exception is also bound to the exact trusted-base
+`docs/content-roadmap.md` Git blob `108864347670b6e48770d164ce532bd66ee897d9`,
+which the verifier checks both by Git object identity **and source bytes**.
+The first unchecked executable item must still be `P28-G9`; a roadmap
+change already in the base blocks the exception even when base-to-head diff
+contains only the five pinned P28-F6 objects. Local selector and candidate
+evidence inspect the actual base Git blob; trusted API review separately
+retrieves and validates the immutable roadmap blob and complete base tree.
+
+The review route rejects an event whose `repository.full_name` differs from
+`papa4568/ironshade-vector`, a PR whose destination `base.repo.full_name`
+differs, or a source fork. The protected trusted reviewer also requires the
+same destination identity. Negative tests include wrong event destination,
+wrong PR base destination, forged roadmap bytes, changed trusted-base
+roadmap object, and an actual generated-selector Git history with roadmap
+drift already committed to the base. No normal P28-G9 fallback ordering is
+changed or silently advanced.

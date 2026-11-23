@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HOTFIX_BLOBS, HOTFIX_BRANCH, HOTFIX_REPO } from '../tools/ao19-p28f6-contract.staged.mjs';
+import { HOTFIX_BLOBS, HOTFIX_BRANCH, HOTFIX_REPO, HOTFIX_REVIEWED_ROADMAP_SHA } from '../tools/ao19-p28f6-contract.staged.mjs';
 import { selectOrchestrationReviewTask } from '../agent/tools/select-review-task.mjs';
 import {
   REVIEWED_OLD_BLOBS, REVIEWED_NEW_CONTRACT_PATH,
@@ -24,7 +24,8 @@ for (const output of newFiles) {
 const byPath = Object.fromEntries(newFiles.map(f => [f.path, f.content]));
 assert(byPath['agent/tools/select-review-task.mjs'].includes('if (reviewedHotfix) return reviewedHotfix;'));
 assert(byPath['agent/tools/candidate-evidence.mjs'].includes('candidatePinnedHotfixTask({ baseRef'));
-assert(byPath['agent/tools/trusted-independent-review-v3.mjs'].includes('verifyPinnedHotfixPull({ pull, files, headTree, baseTree, comparison, candidateSha, baseSha })'));
+assert(byPath['agent/tools/trusted-independent-review-v3.mjs'].includes('verifyPinnedHotfixPull({ pull, files, headTree, baseTree, comparison, candidateSha, baseSha, roadmapText })'));
+assert(byPath['agent/tools/trusted-independent-review-v3.mjs'].includes("'/git/blobs/' + HOTFIX_REVIEWED_ROADMAP_SHA"));
 assert(!byPath['agent/tools/select-review-task.mjs'].includes('P28-G9') ||
   old['agent/tools/select-review-task.mjs'].includes('P28-G9'),
   'new route must not reorder or alter the existing product fallback');
@@ -75,15 +76,20 @@ try {
   git(['add', '--', ...newFiles.map(x => x.path)]);
   git(['-c', 'user.name=AO19 fixture', '-c', 'user.email=ao19@example.invalid', 'commit', '-m', 'Disposable proposed promotion']);
   const base = git(['rev-parse', 'HEAD']);
+  assert.equal(git(['rev-parse', base + ':docs/content-roadmap.md']),
+    HOTFIX_REVIEWED_ROADMAP_SHA, 'disposable selector base must retain reviewed product queue');
   const paths = Object.keys(HOTFIX_BLOBS);
   for (const [path, sha] of Object.entries(HOTFIX_BLOBS))
     assert.equal(git(['rev-parse', reviewedHotfix + ':' + path]), sha);
   git(['restore', '--source=' + reviewedHotfix, '--staged', '--worktree', '--', ...paths]);
   git(['-c', 'user.name=AO19 fixture', '-c', 'user.email=ao19@example.invalid', 'commit', '-m', 'Disposable pinned P28-F6 rebase']);
   const head = git(['rev-parse', 'HEAD']);
-  const select = (baseSha, headSha, number = 449) => {
-    writeFileSync(eventPath, JSON.stringify({ action: 'synchronize', number,
-      pull_request: { number, state: 'open', base: { ref: 'main', sha: baseSha },
+  const select = (baseSha, headSha, number = 449, options = {}) => {
+    writeFileSync(eventPath, JSON.stringify({
+      action: 'synchronize', number,
+      repository: { full_name: options.eventRepo ?? HOTFIX_REPO },
+      pull_request: { number, state: 'open', base: { ref: 'main', sha: baseSha,
+        repo: { full_name: options.baseRepo ?? HOTFIX_REPO } },
         head: { ref: HOTFIX_BRANCH, sha: headSha, repo: { full_name: HOTFIX_REPO } } } }));
     return JSON.parse(execFileSync(process.execPath, ['agent/tools/select-review-task.mjs', '--json'], {
       cwd: fixture, encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_PATH: eventPath },
@@ -94,6 +100,10 @@ try {
     taskId: 'P28-F6', source: 'agent/tools/p28f6-hotfix-review-contract.mjs', mode: 'product-hotfix',
   });
   assert.equal(select(base, head, 445).taskId, 'P28-G9');
+  assert.throws(() => select(base, head, 449, { eventRepo: 'attacker/destination' }),
+    'wrong destination repository event must be rejected');
+  assert.throws(() => select(base, head, 449, { baseRepo: 'attacker/destination' }),
+    'wrong PR base repository must be rejected');
   const tree = git(['rev-parse', head + '^{tree}']);
   const diverged = git(['-c', 'user.name=AO19 fixture', '-c', 'user.email=ao19@example.invalid',
     'commit-tree', tree, '-p', base + '^'], fixture, 'Disposable non-descendant head\n');
@@ -102,6 +112,25 @@ try {
   git(['add', 'ao19-unreviewed.txt']);
   git(['-c', 'user.name=AO19 fixture', '-c', 'user.email=ao19@example.invalid', 'commit', '-m', 'Disposable extra path']);
   assert.throws(() => select(base, git(['rev-parse', 'HEAD'])));
+  // A malicious or otherwise changed roadmap ALREADY present on the base
+  // must fail even when the candidate only edits the exact five reviewed
+  // hotfix objects and base/head otherwise match. Never treat delta-only
+  // pinning as an authorization to bypass current product queue.
+  git(['switch', '--detach', base]);
+  const roadmap = join(fixture, 'docs/content-roadmap.md');
+  const baselineRoadmap = readFileSync(roadmap, 'utf8');
+  assert(baselineRoadmap.includes('- [ ] **P28-G9'));
+  writeFileSync(roadmap, baselineRoadmap.replace('- [ ] **P28-G9', '- [x] **P28-G9'));
+  git(['add', 'docs/content-roadmap.md']);
+  git(['-c', 'user.name=AO19 fixture', '-c', 'user.email=ao19@example.invalid',
+    'commit', '-m', 'Disposable base queue drift before hotfix']);
+  const driftedBase = git(['rev-parse', 'HEAD']);
+  git(['restore', '--source=' + reviewedHotfix, '--staged', '--worktree', '--', ...paths]);
+  git(['-c', 'user.name=AO19 fixture', '-c', 'user.email=ao19@example.invalid',
+    'commit', '-m', 'Disposable exact pinned hotfix after base roadmap drift']);
+  assert.throws(() => select(driftedBase, git(['rev-parse', 'HEAD'])),
+    'hotfix route must fail when trusted base roadmap already changed');
+  console.log('AO19_BASE_ROADMAP_AND_DESTINATION_GIT_HISTORY_PASS');
   console.log('AO19_REAL_PROMOTED_SELECTOR_GIT_HISTORY_PASS');
 } finally {
   if (worktreeAdded) git(['worktree', 'remove', '--force', fixture], process.cwd());

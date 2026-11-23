@@ -5,11 +5,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 export const HOTFIX_PR = 449;
 export const HOTFIX_TASK_ID = 'P28-F6';
 export const HOTFIX_BRANCH = 'fix/p28f6-resume-touch-fire-fallback';
 export const HOTFIX_REPO = 'papa4568/ironshade-vector';
+// Pin the independently reviewed base *contents*, not merely the base/head
+// diff. This exception is invalid as soon as the trusted product queue moves.
+export const HOTFIX_REVIEWED_ROADMAP_SHA = '108864347670b6e48770d164ce532bd66ee897d9';
+export const HOTFIX_NEXT_PRODUCT = 'P28-G9';
 export const HOTFIX_BLOBS = Object.freeze({
   'src/components/GameCanvas.tsx': '61472f987bc30d4b954e3e433f04943ce2c59aae',
   'src/game/combatInputCapabilities.ts': '280ccff293bf497c0e678af1d42d738caa56b88f',
@@ -21,6 +26,22 @@ const SHA = /^[0-9a-f]{40}$/;
 const FILES = Object.keys(HOTFIX_BLOBS).sort();
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 const checkSha = (value, label) => assert(SHA.test(value ?? ''), label + ' must be a full Git SHA');
+function gitBlobSha(content) {
+  const bytes = Buffer.from(content, 'utf8');
+  return createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
+}
+// Apply this same base-queue gate in the local selector, candidate evidence,
+// and trusted API reviewer; an exact five-file patch is not enough when
+// someone has already changed the roadmap in the PR's trusted base.
+export function verifyReviewedProductQueue({ sha, markdown }) {
+  assert(sha === HOTFIX_REVIEWED_ROADMAP_SHA, 'reviewed trusted-base roadmap Git object drift');
+  assert(typeof markdown === 'string' && gitBlobSha(markdown) === HOTFIX_REVIEWED_ROADMAP_SHA,
+    'trusted-base roadmap content does not match reviewed Git object');
+  const unchecked = [...markdown.matchAll(/^- \[ \] \*\*([A-Z][A-Z0-9-]*) — /gm)];
+  assert(unchecked.length > 0 && unchecked[0][1] === HOTFIX_NEXT_PRODUCT,
+    'P28-G9 is no longer the first unfinished executable product task');
+  return true;
+}
 
 export const HOTFIX_TASK = Object.freeze({
   id: HOTFIX_TASK_ID,
@@ -70,10 +91,21 @@ export function verifyPinnedHotfixGit({ baseRef, headRef, event }) {
   assert(event?.action !== 'closed', 'closed PR event is not a hotfix review');
   const pr = event?.pull_request;
   assert(pr?.number === HOTFIX_PR && (event.number === undefined || event.number === HOTFIX_PR), 'hotfix PR event is missing or inconsistent');
+  assert(event?.repository?.full_name === HOTFIX_REPO,
+    'hotfix event destination repository mismatch');
+  assert(pr.base?.repo?.full_name === HOTFIX_REPO,
+    'hotfix base destination repository mismatch');
   assert(pr.base?.ref === 'main', 'hotfix must target main');
   assert(pr.base?.sha === baseRef && pr.head?.sha === headRef, 'event base/head differs from Git checkout');
   assert(pr.head?.repo?.full_name === HOTFIX_REPO, 'hotfix PR must originate in reviewed repository');
   command(['merge-base', '--is-ancestor', baseRef, headRef]);
+  const reviewedRoadmap = execFileSync('git', ['show', baseRef + ':docs/content-roadmap.md'], {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  verifyReviewedProductQueue({
+    sha: command(['rev-parse', baseRef + ':docs/content-roadmap.md']),
+    markdown: reviewedRoadmap,
+  });
   const changed = execFileSync('git', ['diff', '--no-renames', '--name-only', '-z', baseRef, headRef], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   }).split('\0').filter(Boolean).sort();
@@ -124,8 +156,10 @@ function completeTreeMap(tree, label) {
   }
   return entries;
 }
-export function verifyPinnedHotfixPull({ pull, files, candidateSha, baseSha, headTree, baseTree, comparison }) {
+export function verifyPinnedHotfixPull({ pull, files, candidateSha, baseSha, headTree, baseTree, comparison, roadmapText }) {
   assert(pull?.number === HOTFIX_PR && pull?.base?.ref === 'main', 'trusted reviewer PR/base mismatch');
+  assert(pull.base?.repo?.full_name === HOTFIX_REPO,
+    'trusted reviewer destination repository mismatch');
   assert(pull.head?.repo?.full_name === HOTFIX_REPO, 'trusted reviewer source repository mismatch');
   assert(pull.base.sha === baseSha && pull.head.sha === candidateSha, 'trusted reviewer exact SHA/base mismatch');
   assert(pull.head.ref === HOTFIX_BRANCH, 'trusted reviewer branch mismatch');
@@ -139,6 +173,9 @@ export function verifyPinnedHotfixPull({ pull, files, candidateSha, baseSha, hea
   'trusted base must be an ancestor of exact candidate');
   const entries = completeTreeMap(headTree, 'candidate');
   const original = completeTreeMap(baseTree, 'trusted base');
+  verifyReviewedProductQueue({
+    sha: original.get('docs/content-roadmap.md')?.sha, markdown: roadmapText,
+  });
   assert(same([...entries.keys()].sort(), [...original.keys()].sort()),
     'complete base/head path inventory drift');
   const changed = [];

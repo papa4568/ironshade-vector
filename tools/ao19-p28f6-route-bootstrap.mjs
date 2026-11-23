@@ -14,15 +14,15 @@ const OWNER = 'papa4568', REPO = OWNER + '/ironshade-vector', PR = 450;
 const BRANCH = 'security/ao19-p28f6-review-route';
 const NEW = Object.freeze({
   'agent/tools/candidate-evidence.mjs': 'bf0d48a922dbe482c93732c262e38a32bc831711',
-  'agent/tools/p28f6-hotfix-review-contract.mjs': '4dada25068b78aae772e211708c4cd683dc10baf',
+  'agent/tools/p28f6-hotfix-review-contract.mjs': '55a5f8f81b8debe630f418902e86a15f6d3097df',
   'agent/tools/select-review-task.mjs': 'f4c6f1515a307f901b02fffa3d36dd94418dd39c',
-  'agent/tools/trusted-independent-review-v3.mjs': '6925bb5677f1617d13d7963275a37f5d4493c1f5',
+  'agent/tools/trusted-independent-review-v3.mjs': '71533bcb321a6de6b0e90fa5c150c905c1511c9a',
 });
 const SHA = /^[0-9a-f]{40}$/;
 const PATCH_PATH = 'tools/ao19-p28f6-route-patches.mjs';
-const PATCH_SHA = 'ae91c490a40f92c7c3df3ce5c862997222f01364';
+const PATCH_SHA = 'dc1a8c338ab95aa3e6711270ec8568088198d6b6';
 const CONTRACT_PATH = 'tools/ao19-p28f6-contract.staged.mjs';
-const CONTRACT_SHA = '4dada25068b78aae772e211708c4cd683dc10baf';
+const CONTRACT_SHA = '55a5f8f81b8debe630f418902e86a15f6d3097df';
 const BASE_BLOBS = Object.freeze({
   'agent/tools/select-review-task.mjs': '71f5eccdf3a6b9d0ac8cbdb23c62ae202b306cdf',
   'agent/tools/candidate-evidence.mjs': '509de6365c1c72eb4e897177758091d9d24ff58a',
