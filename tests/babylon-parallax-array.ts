@@ -543,9 +543,16 @@ assert.ok(presentation.includes('this.eliteTellRing.position.set(scaled(baseline
   && presentation.includes('this.eliteTellMaterial.alpha = telegraphActive ? 0.90 : 0.56;')
   && presentation.includes('this.bossWarning.setEnabled(patternHot);'),
   'real elite contact and telegraph phases must remain visible without inventing attacks');
-assert.ok(presentation.includes('{ height: 2.08, diameterTop: 0.20, diameterBottom: 1.44, tessellation: 8 }')
+assert.ok(presentation.includes("this.eliteContactBeacon = MeshBuilder.CreateTorus('p28-g9-elite-controller-optical-sight'")
+  && presentation.includes('{ diameter: 1.65, thickness: 0.09, tessellation: 32 }')
+  && presentation.includes('this.eliteContactBeacon.rotation.x = 0;')
   && presentation.includes('.scale(telegraphActive ? 1.26 : 0.96);'),
-  'Parallax contact optic must remain legible during real high-tier play without fabricating an attack');
+  'Parallax elite contact must be an open outline rather than an obscuring solid cone, without fabricating an attack');
+assert.ok(presentation.includes('calibrationInk.albedoTexture = this.datumAlbedoTexture;')
+  && presentation.includes('datumPaint.fillRect(0, y, 128, 3);')
+  && presentation.includes('datumNormal.fillRect(0, y, 128, 2);')
+  && presentation.includes('datumPaint.fillRect(x - 3, y - 7, 6, 6);'),
+  'machined conductor and support faces must have panel-joint and fastener albedo/normal detail');
 // P28-G9: shipped KTX2 PBR bindings (not metadata-only), shared authored
 // world objects and a fail-closed scene-readiness path are mandatory.
 assert.ok(presentation.includes("this.premiumSurfaces = createBabylonPremiumPbrSurfaceLibrary(scene);"));

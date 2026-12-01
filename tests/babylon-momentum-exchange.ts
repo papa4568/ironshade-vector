@@ -13,6 +13,7 @@ import { getMapNavigationPlan } from '../src/game/mapNavigation';
 import { refineryLongGateModules, refineryWorldObjectFamilyKey } from '../src/game/refineryWorldObjectAssets';
 import { BABYLON_ROUTE_MARKING_WIDTHS } from '../src/game/babylonRouteMarkings';
 import { auditMomentumVisualProvenance } from '../tools/p28g7-momentum-provenance.mjs';
+import { auditCryoAndroidAppCrash } from '../tools/p28g8-android-crash-audit.mjs';
 
 // The real G7 pressure gate has a 28x760-unit collision footprint.
 const pressureGate = { kind: 'cover' as const, w: 28, h: 760 };
@@ -367,6 +368,19 @@ const androidPrWorkflow = readFileSync('.github/workflows/pr-android-apk.yml', '
 assert.ok(androidPrWorkflow.includes('name: Android PR API 35 Smoke\n    needs: android-pr-apk\n    runs-on: ubuntu-24.04')
   && androidPrWorkflow.includes('    timeout-minutes: 35\n    steps:'));
 assert.ok(g7Shell.includes('P28-G7 non-cutout failure is not retryable'));
+assert.ok(g7Shell.includes('auditCryoAndroidAppCrash(readFileSync(process.argv[1], "utf8"))')
+  && g7Shell.includes("android-p28g7-momentum-exchange-logcat.txt")
+  && g7Shell.includes('process.exitCode = 1;'),
+  'G7 must evaluate the actual logcat using the app-scoped crash gate');
+assert.deepEqual(auditCryoAndroidAppCrash(
+  '12-01 17:05:04.594  2412  2449 E AndroidRuntime: FATAL EXCEPTION: UiAutomation\n'
+  + '12-01 17:05:04.594  2412  2449 E AndroidRuntime: java.lang.RuntimeException: Bad file descriptor'),
+  { valid: true, reasons: [] });
+for (const sample of [
+  'AndroidRuntime: FATAL EXCEPTION: main\nAndroidRuntime: Process: app.ironshade.vector, PID: 5000',
+  'ActivityManager: ANR in app.ironshade.vector',
+  'am_crash: [0,5000,app.ironshade.vector,1]',
+]) assert.ok(!auditCryoAndroidAppCrash(sample).valid, 'G7 must reject actual app failures');
 assert.ok(g7Workflow.includes('G7 Independent Copilot PNG Inspection'));
 assert.ok(g7Workflow.includes('script: bash tools/android-p28g7-momentum-capture.sh'));
 assert.ok(!g7Workflow.includes('scripts/android-fast-smoke.sh'));

@@ -211,8 +211,8 @@ export class BabylonParallaxArrayPresentation {
     const graduation = pbr(scene, 'p28-g9-machined-brass-datum', 0x856747, 0.35, 0.76);
     const fiducialBrass = pbr(scene, 'p28-g9-bold-graduated-brass', 0x816a50, 0.54, 0.78, 0x8f7654, 0.025);
     const calibrationInk = pbr(scene, 'p28-g9-contrasting-machined-scale-graduations', 0x967954, 0.40, 0.90, 0x8c754e, 0.10);
-    const counterweightMetal = pbr(scene, 'p28-g9-moving-inertial-counterweight', 0x344c59, 0.22, 0.94, 0x1b3641, 0.035);
-    const shearCeramic = pbr(scene, 'p28-g9-insulated-violet-shear-ceramic', 0x2e2646, 0.08, 0.96, 0x7350ae, 0.15);
+    const counterweightMetal = pbr(scene, 'p28-g9-moving-inertial-counterweight', 0x344c59, 0.72, 0.58, 0x1b3641, 0.035);
+    const shearCeramic = pbr(scene, 'p28-g9-insulated-violet-shear-ceramic', 0x2e2646, 0.08, 0.62, 0x7350ae, 0.15);
     const referenceScreen = pbr(scene, 'p28-g9-calibration-console-screen', 0x163849, 0.18, 0.48, 0x72d1c7, 0.28);
     // Physically rough, warm metal is structural trim; do not let strong PBR
     // key light wash active objective lamps into ambiguous cream rings.
@@ -245,6 +245,29 @@ export class BabylonParallaxArrayPresentation {
         datumPaint.fillStyle = '#d6d0b2';
         datumPaint.fillRect(graduationIndex + 1, 14, 4, 3);
         datumPaint.fillRect(graduationIndex + 1, 78, 4, 3);
+      }
+    }
+    // Add coarser machined panel joints and inset fastener recesses over
+    // the fine longitudinal scoring. Broad support faces must show
+    // material relief at actual combat zoom, not just in a close-up.
+    for (const y of [32, 96]) {
+      datumPaint.fillStyle = '#354852';
+      datumPaint.fillRect(0, y, 128, 3);
+      datumPaint.fillStyle = '#b6c5ca';
+      datumPaint.fillRect(0, y + 3, 128, 1);
+      datumNormal.fillStyle = '#8065ec';
+      datumNormal.fillRect(0, y, 128, 2);
+      datumNormal.fillStyle = '#809bf1';
+      datumNormal.fillRect(0, y + 2, 128, 2);
+      for (const x of [16, 80]) {
+        datumPaint.fillStyle = '#283b45';
+        datumPaint.fillRect(x - 3, y - 7, 6, 6);
+        datumPaint.fillStyle = '#9bafb8';
+        datumPaint.fillRect(x - 2, y - 6, 4, 1);
+        datumNormal.fillStyle = '#7082ed';
+        datumNormal.fillRect(x - 3, y - 7, 2, 6);
+        datumNormal.fillStyle = '#9480ef';
+        datumNormal.fillRect(x + 1, y - 7, 2, 6);
       }
     }
     this.datumAlbedoTexture.update();
@@ -358,6 +381,10 @@ export class BabylonParallaxArrayPresentation {
     counterweightMetal.bumpTexture = this.datumNormalTexture;
     fiducialBrass.bumpTexture = this.datumNormalTexture;
     calibrationInk.bumpTexture = this.datumNormalTexture;
+    // The broad structural supports retain the shared KTX2 surfaces. Give
+    // the separate machined conductor/scale material real albedo relief
+    // as well; narrow brass tick marks keep their contrasting finish.
+    calibrationInk.albedoTexture = this.datumAlbedoTexture;
     // Recessed navigational inlays never compete with vector-wash or boss telegraphs.
     const routePrimary = pbr(scene, 'p27-c10-route-primary', 0x29233b, 0.16, 0.90, 0x655485, 0.026);
     const routeSecondary = pbr(scene, 'p27-c10-route-secondary', 0x192c32, 0.14, 0.94, 0x36626a, 0.014);
@@ -590,7 +617,7 @@ export class BabylonParallaxArrayPresentation {
       // conductors and a distinct amber diamond attached to the steel body.
       // All parts are world geometry; no HUD or simulation target is added.
       box(scene, root, 'p28-g9-pylon-front-fiducial-bracket-' + index,
-        graphite, 0, 2.35, 1.54, 0.64, 2.78, 1.48);
+        graphite, 0, 2.35, 1.54, 0.38, 2.78, 1.48);
       box(scene, root, 'p28-g9-pylon-front-graduated-ruler-bed-' + index,
         graphite, 0, 2.28, 2.36, 0.90, 3.08, 0.22);
       for (let station = 0; station < 8; station++) {
@@ -1997,9 +2024,13 @@ export class BabylonParallaxArrayPresentation {
     this.eliteTellRing.isPickable = false;
     this.eliteTellRing.setEnabled(false);
     // Separate contact identity from amber alignment fixtures: only an
-    // actual enemy telegraph turns this world-space optic red.
-    this.eliteContactBeacon = MeshBuilder.CreateCylinder('p28-g9-elite-controller-optical-sight',
-      { height: 2.08, diameterTop: 0.20, diameterBottom: 1.44, tessellation: 8 }, scene);
+    // actual enemy telegraph turns this world-space optic red. Use an open
+    // thin rim rather than a filled cone: the latter covered the adjacent
+    // operator in the exact Android action frame. Keep the real ground
+    // warning and the enemy-attached contact outline distinct and legible.
+    this.eliteContactBeacon = MeshBuilder.CreateTorus('p28-g9-elite-controller-optical-sight',
+      { diameter: 1.65, thickness: 0.09, tessellation: 32 }, scene);
+    this.eliteContactBeacon.rotation.x = 0;
     this.eliteContactBeacon.parent = this.root;
     this.eliteContactBeacon.material = this.eliteTellMaterial;
     this.eliteContactBeacon.isPickable = false;

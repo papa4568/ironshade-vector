@@ -140,8 +140,17 @@ node --input-type=module -e '
   }
 '
 adb logcat -d > android-p28g7-momentum-exchange-logcat.txt
-if grep -E 'FATAL EXCEPTION|Process: app\.ironshade\.vector' android-p28g7-momentum-exchange-logcat.txt; then
-  echo 'P28-G7 Android capture suffered a fatal exception.' >&2
-  exit 1
-fi
+# Use the existing app-scoped Android crash gate; an independently spawned
+# UiAutomation crash must not be mistaken for an Ironshade gameplay crash.
+node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  import { auditCryoAndroidAppCrash } from "./tools/p28g8-android-crash-audit.mjs";
+  const verdict = auditCryoAndroidAppCrash(readFileSync(process.argv[1], "utf8"));
+  if (!verdict.valid) {
+    console.error("P28G7_ANDROID_APP_CRASH_FAIL " + verdict.reasons.join(","));
+    process.exitCode = 1;
+  } else {
+    console.log("P28G7_ANDROID_APP_CRASH_AUDIT_PASS source=actual-logcat scope=app.ironshade.vector");
+  }
+' android-p28g7-momentum-exchange-logcat.txt
 echo "ANDROID_P28G7_FLAGSHIP_CAPTURE_PASS device=pixel_7_pro emulator=api35 captures=webview-normal+webview-action+android-display route=momentum-exchange assets=authored-world+survey-inlays"
