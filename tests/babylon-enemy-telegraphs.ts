@@ -119,10 +119,18 @@ assert.equal(
     assert.ok(lane?.isEnabled(), 'Normal enemy warning must render a live Babylon floor lane.');
     const ring = scene.getMeshByName('p27-b8-source-ring-' + enemy.id);
     assert.ok((lane?.material?.alpha ?? 1) <= 0.40, 'Warning floor fill must not obscure the Ice Mine operator and machinery.');
-    assert.ok((ring?.material?.alpha ?? 0) >= 0.56, 'Source and target warnings must retain strong combat readability.');
-    assert.notEqual(lane?.material, ring?.material, 'Floor-fill transparency must not weaken the warning markers.');
+    assert.ok(ring?.isEnabled(), 'Ice Mine must show the source ring during an actual warning.');
+    assert.ok(ring && (ring.material?.alpha ?? 0) >= 0.84, 'Ice Mine source warnings must retain strong combat readability.');
+    assert.ok(ring.scaling.x >= 1.49 && ring.position.y === 0.09, 'Ice Mine source ring must extend beyond the enemy feet and rise above the floor.');
+    assert.notEqual(lane?.material, ring.material, 'Floor-fill transparency must not weaken the warning markers.');
+    assert.ok((lane?.material?.alpha ?? 1) <= 0.08, 'Ice Mine lane must stay translucent even when the perimeter is brighter.');
+    const ticks = Array.from({ length: 4 }, (_, i) => scene.getMeshByName('p28-g6-attack-warning-tick-' + enemy.id + '-' + i));
+    assert.ok(ticks.every(tick => tick?.isEnabled() && tick.position.y === 0.11), 'Four raised warning teeth must distinguish Ice Mine attack sources from passive circles.');
     canvas.dataset.babylonScenario = 'asteroid-refinery';
     syncReadOnly(telegraphs, state, 1);
+    assert.equal(ring.position.y, 0, 'Source-ring elevation must reset outside Ice Mine.');
+    assert.equal(ring.scaling.x, 1.15, 'Source-ring size must reset outside Ice Mine.');
+    assert.ok(ticks.every(tick => tick && !tick.isEnabled() && tick.position.y === 0.022), 'Ice Mine warning teeth must not leak into the refinery.');
     assert.equal(lane?.material?.alpha, ring?.material?.alpha,
       'Non-Ice gameplay must retain the original full-opacity attack warning.');
     assert(Math.abs((lane?.scaling.x ?? 0) - 6.6) < 0.001, 'Normal attack lane must scale to 330 simulation units at the shared world scale.');
@@ -130,6 +138,12 @@ assert.equal(
     assert.equal(canvas.dataset.babylonEnemyTelegraphModes, 'rifle-line');
     assert.match(canvas.dataset.babylonEnemyTelegraphLast ?? '', /range:330/);
     assert.deepEqual(rendererOwnedSnapshot(state), before, 'Babylon normal telegraph rendering must not mutate simulation state.');
+    canvas.dataset.babylonScenario = 'ice-mine';
+    enemy.telegraph = 0;
+    syncReadOnly(telegraphs, state, 1);
+    assert.equal(ring.isEnabled(), false, 'An idle enemy must not display a false danger ring.');
+    assert.ok(ticks.every(tick => tick && !tick.isEnabled()), 'Idle enemies must not display false warning teeth.');
+    assert.equal(canvas.dataset.babylonEnemyTelegraphActive, '0');
   } finally {
     telegraphs.dispose();
     scene.dispose();

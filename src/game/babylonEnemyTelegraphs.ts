@@ -474,6 +474,11 @@ export class BabylonEnemyTelegraphs {
     const iceWarning = this.canvas.dataset.babylonScenario === 'ice-mine';
     visual.attackMaterial.alpha = clamp01((momentumWarning ? 0.46 : parallaxWarning ? 0.36 : cryoWarning ? 0.60 : 0.66)
       + Math.sin(state.time * 10 + enemy.id * 0.73) * (momentumWarning || parallaxWarning ? 0.055 : 0.1));
+    // Ice Mine needs a readable perimeter over the crosshatched deck and
+    // partially occluding enemy feet. Keep its separately translucent lane.
+    if (iceWarning) {
+      visual.attackMaterial.alpha = clamp01(0.90 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.06);
+    }
     visual.laneMaterial.diffuseColor = signal.scale(0.18);
     visual.laneMaterial.emissiveColor = signal.scale(cryoWarning || parallaxWarning ? 0.72 : 1);
     visual.laneMaterial.alpha = annexWarning
@@ -498,11 +503,13 @@ export class BabylonEnemyTelegraphs {
     visual.root.position.set(originX, FLOOR_Y, originZ);
     visual.root.setEnabled(true);
     visual.sourceRing.setEnabled(true);
-    const sourceDiameter = enemy.role === 'boss' ? 2.3 : enemy.role === 'elite' ? 1.55 : 1.15;
+    const sourceDiameter = (enemy.role === 'boss' ? 2.3 : enemy.role === 'elite' ? 1.55 : 1.15) * (iceWarning ? 1.30 : 1);
+    visual.sourceRing.position.y = iceWarning ? 0.09 : 0;
     visual.sourceRing.scaling.set(sourceDiameter, sourceDiameter, sourceDiameter);
     for (const tick of visual.annexAttackTicks) {
-      tick.setEnabled(annexWarning || momentumWarning || cryoWarning || parallaxWarning);
-      tick.scaling.setAll(annexWarning || momentumWarning || cryoWarning || parallaxWarning ? 1 + 0.18 * Math.sin(state.time * 10) : 1);
+      tick.setEnabled(annexWarning || momentumWarning || cryoWarning || parallaxWarning || iceWarning);
+      tick.position.y = iceWarning ? 0.11 : 0.022;
+      tick.scaling.setAll(annexWarning || momentumWarning || cryoWarning || parallaxWarning || iceWarning ? 1 + 0.18 * Math.sin(state.time * 10) : 1);
     }
 
     let direction = normalizedDirection(enemy.telegraphAim.x, enemy.telegraphAim.y);

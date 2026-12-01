@@ -586,7 +586,7 @@ assert.ok(presentation.includes("majorStation ? calibrationInk : counterweightMe
   && presentation.includes("p28-g9-reference-isolator-foot-' + baseline + '-' + foot,\n          counterweightMetal"),
   'Parallax surveyed bars need dark metal secondary stations and insulated ties, not bright floor ladders');
 assert.ok(telegraphs.includes('parallaxWarning ? 0.36 : cryoWarning ? 0.60')
-  && telegraphs.includes('tick.setEnabled(annexWarning || momentumWarning || cryoWarning || parallaxWarning)')
+  && telegraphs.includes('tick.setEnabled(annexWarning || momentumWarning || cryoWarning || parallaxWarning || iceWarning)')
   && telegraphs.includes('visual.sourceRing.setEnabled(true)'),
   'Parallax threat fill must reveal operators while keeping genuine attack warning rings and ticks');
 
