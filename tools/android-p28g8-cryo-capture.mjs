@@ -311,8 +311,13 @@ try {
   const beforeVisual = await evaluate(`(() => {
     const d = document.querySelector('canvas')?.dataset ?? {};
     return { assetIds: d.babylonSharedWorldAssets ?? '',
+      objectAssets: JSON.parse(d.babylonSharedWorldObjectAssets ?? '[]'),
+      mountedObjectAssets: JSON.parse(d.babylonSharedWorldMountedObjectAssets ?? '[]'),
       mappedObjects: Number(d.babylonSharedWorldMappedCount ?? 0),
       authoredObjects: Number(d.babylonSharedWorldAuthoredCount ?? 0),
+      fallbackObjects: Number(d.babylonSharedWorldFallbackCount ?? NaN),
+      pendingCount: Number(d.babylonSharedWorldPendingCount ?? NaN),
+      failedCount: Number(d.babylonSharedWorldFailedCount ?? NaN),
       artState: d.babylonSharedWorldArtState ?? '',
       premium: d.cryoPremiumAssetState ?? '', ibl: d.environmentIbl ?? '' };
   })()`);
@@ -380,8 +385,12 @@ try {
       routeMaxWidth: Number(d.babylonRouteMarkingMaxWidth || 0),
       mappedObjects: Number(d.babylonSharedWorldMappedCount || 0),
       authoredObjects: Number(d.babylonSharedWorldAuthoredCount || 0),
-      fallbackObjects: Number(d.babylonSharedWorldFallbackCount || 0),
+      fallbackObjects: Number(d.babylonSharedWorldFallbackCount ?? NaN),
+      pendingCount: Number(d.babylonSharedWorldPendingCount ?? NaN),
+      failedCount: Number(d.babylonSharedWorldFailedCount ?? NaN),
       assetIds: d.babylonSharedWorldAssets ?? '',
+      objectAssets: JSON.parse(d.babylonSharedWorldObjectAssets ?? '[]'),
+      mountedObjectAssets: JSON.parse(d.babylonSharedWorldMountedObjectAssets ?? '[]'),
       artState: d.babylonSharedWorldArtState ?? '',
       premium: d.cryoPremiumAssetState ?? '', premiumBindings: Number(d.cryoPremiumBindings || 0),
       ibl: d.environmentIbl ?? '',
@@ -406,8 +415,13 @@ try {
     screenshotsBytes: [normalBytes, actionBytes], normalBoiloff, beforePosition: before,
     actionInput: 'manual-aim+live-touch-fire', shotsBefore, shotsAfter,
     beforeAssetIds: beforeVisual.assetIds,
+    beforeObjectAssets: beforeVisual.objectAssets,
+    beforeMountedObjectAssets: beforeVisual.mountedObjectAssets,
     beforeMappedObjects: beforeVisual.mappedObjects,
     beforeAuthoredObjects: beforeVisual.authoredObjects,
+    beforeFallbackObjects: beforeVisual.fallbackObjects,
+    beforePendingCount: beforeVisual.pendingCount,
+    beforeFailedCount: beforeVisual.failedCount,
     beforeArtState: beforeVisual.artState,
     beforePremium: beforeVisual.premium, beforeIbl: beforeVisual.ibl, ...result,
   }, null, 2) + '\n');

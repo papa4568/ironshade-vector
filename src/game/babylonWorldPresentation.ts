@@ -312,6 +312,7 @@ export class BabylonRefineryWorldPresentation {
     this.canvas.dataset.babylonSharedWorldFallbackCount = '0';
     this.canvas.dataset.babylonSharedWorldAssets = '';
     this.canvas.dataset.babylonSharedWorldObjectAssets = '[]';
+    this.canvas.dataset.babylonSharedWorldMountedObjectAssets = '[]';
     this.canvas.dataset.babylonSharedWorldPendingCount = '0';
     this.canvas.dataset.babylonSharedWorldFailedCount = '0';
     this.canvas.dataset.babylonSharedWorldFallbackReasons = '';
@@ -607,6 +608,12 @@ export class BabylonRefineryWorldPresentation {
     // Identify the real active object behind each authored LOD0 asset family.
     // The family-name set alone may change as world objects activate/deactivate.
     const activeObjectAssets: Array<[string, string]> = [];
+    // In the Cryo Flagship capture only, also observe inactive, already
+    // instantiated objects. A family set cannot distinguish a tether
+    // activation from an actual late GLB load or a replacement mount.
+    const mountedObjectAssets: Array<[string, string, number]> | null =
+      sharedPremiumScenario && this.canvas.dataset.babylonScenario === 'cryo-reserve'
+        && this.canvas.dataset.p28FlagshipCapture === 'high-tier-qa-visual-only' ? [] : null;
     let activeCount = 0;
     let interactableCount = 0;
     let premiumCoverCount = 0;
@@ -669,6 +676,7 @@ export class BabylonRefineryWorldPresentation {
       }
 
       if (authoredWorld) {
+        mountedObjectAssets?.push([object.id, authoredWorld.assetId, authoredWorld.mount.uniqueId]);
         const fit = refineryWorldObjectFit(object, WORLD_SCALE);
         authoredWorld.mount.setEnabled(object.active);
         authoredWorld.mount.position.set(scaled(object.x + object.w / 2), 0, scaled(object.y + object.h / 2));
@@ -756,6 +764,12 @@ export class BabylonRefineryWorldPresentation {
     this.canvas.dataset.babylonSharedWorldAssets = sharedPremiumScenario ? [...activeAssets].sort().join(',') : '';
     this.canvas.dataset.babylonSharedWorldObjectAssets = sharedPremiumScenario
       ? JSON.stringify(activeObjectAssets.sort(([a], [b]) => a.localeCompare(b))) : '[]';
+    if (mountedObjectAssets) {
+      this.canvas.dataset.babylonSharedWorldMountedObjectAssets =
+        JSON.stringify(mountedObjectAssets.sort(([a], [b]) => a.localeCompare(b)));
+    } else if (this.canvas.dataset.babylonSharedWorldMountedObjectAssets !== '[]') {
+      this.canvas.dataset.babylonSharedWorldMountedObjectAssets = '[]';
+    }
     this.canvas.dataset.babylonSharedWorldPendingCount = String(sharedPremiumScenario ? sharedPendingCount : 0);
     this.canvas.dataset.babylonSharedWorldFailedCount = String(sharedPremiumScenario ? sharedFailedCount : 0);
     this.canvas.dataset.babylonSharedWorldFallbackReasons = sharedPremiumScenario

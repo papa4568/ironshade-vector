@@ -152,14 +152,24 @@ assert.ok(pkg.scripts['test:babylon-cryo-reserve']);
 assert.ok(pkg.scripts.build.includes('npm run test:babylon-cryo-reserve'));
 
 
+const crateBindings: [string, string][] = Array.from({ length: 5 }, (_, i) =>
+  ['crate-' + i, 'refinery-cover-crate-lod0']);
+const processorBinding: [string, string] = ['enemy-tether-a', 'refinery-processor-lod0'];
+const mountedBindings: [string, string, number][] = [
+  ...crateBindings.map(([id, asset], i): [string, string, number] => [id, asset, i + 1]),
+  [...processorBinding, 6],
+];
 const validG8Proof = {
   task: 'P28-G8', mapReentry: 'exit-to-command-and-redeploy:ready',
   capturedRoute: 'cryo-reserve', backend: 'webgl2',
   tier: 'high', captureMode: 'high-tier-qa-visual-only',
   assetIds: 'refinery-cover-crate-lod0', beforeAssetIds: 'refinery-cover-crate-lod0',
   beforeMappedObjects: 5, beforeAuthoredObjects: 5,
+  beforeObjectAssets: crateBindings, objectAssets: crateBindings,
+  beforeMountedObjectAssets: mountedBindings, mountedObjectAssets: mountedBindings,
+  beforeFallbackObjects: 0, beforePendingCount: 0, beforeFailedCount: 0,
   artState: 'ready', beforeArtState: 'ready',
-  mappedObjects: 5, authoredObjects: 5, fallbackObjects: 0,
+  mappedObjects: 5, authoredObjects: 5, fallbackObjects: 0, pendingCount: 0, failedCount: 0,
   premium: 'ready', beforePremium: 'ready', premiumBindings: 110,
   ibl: 'shared-prefiltered:ready', beforeIbl: 'shared-prefiltered:ready',
   routeStyle: 'cryo-recessed-service-inlay', routeMaxWidth: 0.16,
@@ -175,16 +185,30 @@ assert.ok(auditCryoVisualProvenance(validG8Proof).valid);
 const activatedWorldObject = {
   ...validG8Proof,
   assetIds: 'refinery-cover-crate-lod0,refinery-processor-lod0',
+  objectAssets: [...crateBindings, processorBinding],
   mappedObjects: 6,
   authoredObjects: 6,
   worldObjects: 6,
 };
 assert.ok(auditCryoVisualProvenance(activatedWorldObject).valid,
   'new active mapped object should not be misclassified as late asset pop-in');
+const replacedActiveObject = {
+  ...activatedWorldObject, mappedObjects: 5, authoredObjects: 5, worldObjects: 5,
+  objectAssets: [...crateBindings.slice(1), processorBinding],
+};
+assert.ok(auditCryoVisualProvenance(replacedActiveObject).valid,
+  'one pre-mounted tether activation plus one inactive crate must pass without requiring count growth');
 for (const patch of [
-  { mappedObjects: 5, authoredObjects: 5 }, // asset appears with no new active object
+  { mappedObjects: 5, authoredObjects: 5 }, // active binding count disagrees
   { beforeMappedObjects: 5, beforeAuthoredObjects: 4 }, // old frame had an unready asset
-  { assetIds: 'refinery-processor-lod0', mappedObjects: 6, authoredObjects: 6 }, // old authored assets disappeared
+  { assetIds: 'refinery-processor-lod0', mappedObjects: 6, authoredObjects: 6 }, // incomplete family inventory
+  { beforeMountedObjectAssets: mountedBindings.slice(0, -1) }, // genuinely late-mounted processor
+  { mountedObjectAssets: [...mountedBindings.slice(0, -1), [...processorBinding, 7]] }, // replacement mount
+  { mountedObjectAssets: [...mountedBindings.slice(0, -1), [...processorBinding, 1]] }, // duplicate mount identity
+  { beforePendingCount: 1 }, // prior unresolved active world slot
+  { beforeFailedCount: null }, // missing evidence is not zero
+  { pendingCount: 1 }, // later unresolved active world slot
+  { objectAssets: [...crateBindings.slice(1), crateBindings[1], processorBinding] }, // duplicate object id
 ]) {
   const result = auditCryoVisualProvenance({ ...activatedWorldObject, ...patch });
   assert.ok(result.problems.includes('late-asset-pop-in'),
@@ -215,6 +239,11 @@ assert.ok(g8Capture.includes("interdiction.completed = ['interdiction-0-undecide
 assert.ok(g8Capture.includes("d?.babylonScenario === 'cryo-reserve'"));
 assert.ok(g8Capture.includes('beforeMappedObjects: beforeVisual.mappedObjects'));
 assert.ok(g8Capture.includes('beforeAuthoredObjects: beforeVisual.authoredObjects'));
+assert.ok(g8Capture.includes('beforeMountedObjectAssets: beforeVisual.mountedObjectAssets'));
+assert.ok(g8Capture.includes('JSON.parse(d.babylonSharedWorldMountedObjectAssets'));
+const mountedWorldSource = readFileSync('src/game/babylonWorldPresentation.ts', 'utf8');
+assert.ok(mountedWorldSource.includes('mountedObjectAssets?.push([object.id, authoredWorld.assetId, authoredWorld.mount.uniqueId])'),
+  'G8 mounted identity proof must observe actual authored mounts, not fabricated family counts');
 assert.ok(g8Capture.includes('const current = target.url;'));
 assert.ok(hudComponent.includes("activeMission.location === 'cryo-reserve'")
   && hudComponent.includes("message.startsWith('CRYOGENIC BOILOFF')")
