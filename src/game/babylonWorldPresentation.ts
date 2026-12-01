@@ -27,6 +27,7 @@ import {
 } from './refineryWorldObjectAssets';
 import type { BabylonPremiumPbrSurfaceLibrary } from './babylonPremiumPbrSurfaceLibrary';
 import { findNavigationPath } from './mapPathfinding';
+import { selectParallaxAuthoredShears } from './parallaxShearCoverage';
 import type { CombatObject, Hazard, SimState } from './sim';
 import {
   biomeWorldState,
@@ -1070,6 +1071,10 @@ export class BabylonRefineryWorldPresentation {
 
   private syncHazards(state: SimState, detailScale: number) {
     const quality = worldMaterialQualityProfile(worldQualityName(detailScale));
+    // This is the same active-object selection used by the route's actual
+    // shear rigs, not a canvas telemetry count or a guess from hazard kind.
+    const authoredShears = this.canvas.dataset.babylonScenario === 'parallax-array'
+      ? new Set(selectParallaxAuthoredShears(state.hazards, detailScale)) : null;
     let count = 0;
     for (const hazard of state.hazards) {
       if (!hazard.active) continue;
@@ -1084,26 +1089,37 @@ export class BabylonRefineryWorldPresentation {
       const parallaxGravity = this.canvas.dataset.babylonScenario === 'parallax-array'
         && hazard.kind === 'gravityWell';
       const parallaxShearDuplicate = this.canvas.dataset.babylonScenario === 'parallax-array'
-        && hazard.kind === 'vectorWash';
+        && hazard.kind === 'vectorWash' && authoredShears?.has(hazard) === true;
+      const parallaxShearOverflow = authoredShears !== null
+        && hazard.kind === 'vectorWash' && !parallaxShearDuplicate;
       const momentumWash = momentumHazard && hazard.kind === 'vectorWash';
       // True gameplay hazard radius stays intact. Unlike the permanent teal
       // rail guides, the active magnetic wash uses an amber, thin, pulsing
       // perimeter and directional glyph; no giant cyan floor loops.
       const color = colorFromHex(momentumWash ? 0xf0a876
         : momentumHazard && hazard.kind === 'gravityWell' ? 0x688b9c
-          : presentation.color);
+          : parallaxShearOverflow ? 0xc9a0ff : presentation.color);
       visual.root.setEnabled(true);
-      visual.root.position.set(scaled(hazard.x), 0.08, scaled(hazard.y));
+      visual.root.position.set(scaled(hazard.x), parallaxShearOverflow ? 0.18 : 0.08, scaled(hazard.y));
       visual.ringMaterial.diffuseColor = color.scale(0.18);
       visual.ringMaterial.emissiveColor = color.scale(parallaxShearDuplicate ? 0.12 : parallaxGravity ? 0.24 : momentumHazard ? 0.34 : 1);
       visual.ringMaterial.alpha = (parallaxShearDuplicate
         ? 0.03 + Math.sin(state.time * presentation.pulseHz) * 0.01
+        : parallaxShearOverflow
+          ? 0.66 + Math.sin(state.time * presentation.pulseHz) * 0.06
         : parallaxGravity
           ? 0.13 + Math.sin(state.time * presentation.pulseHz) * 0.022
         : momentumHazard
           ? (momentumWash ? 0.11 : 0.16) + Math.sin(state.time * presentation.pulseHz) * 0.025
           : 0.4 + Math.sin(state.time * presentation.pulseHz) * 0.1) * quality.hazardCueOpacity;
-      visual.ring.scaling.set(radius * presentation.scaleX * pulse, momentumWash ? 0.58 : 1, radius * presentation.scaleZ * pulse);
+      // Extra washes retain a bright, unfilled circular perimeter at the
+      // real simulation radius, not the decorative elongated vector glyph
+      // footprint. Pulse opacity, not extent, so the safe boundary is clear.
+      if (parallaxShearOverflow) {
+        visual.ring.scaling.set(scaled(hazard.radius), 1, scaled(hazard.radius));
+      } else {
+        visual.ring.scaling.set(radius * presentation.scaleX * pulse, momentumWash ? 0.58 : 1, radius * presentation.scaleZ * pulse);
+      }
       visual.ring.rotation.y = state.time * presentation.rotationSpeed * quality.stateMotionScale;
       visual.glyphMaterial.diffuseColor = color.scale(0.2);
       visual.glyphMaterial.emissiveColor = color;

@@ -1,5 +1,11 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
+import { Scene } from '@babylonjs/core/scene';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { BabylonRefineryWorldPresentation } from '../src/game/babylonWorldPresentation';
+import { selectParallaxAuthoredShears } from '../src/game/parallaxShearCoverage';
+import { createSimulation, neutralCombatBuild, type Hazard } from '../src/game/sim';
 import {
   BABYLON_PARALLAX_ARRAY_IDENTITY,
   BABYLON_PARALLAX_ARRAY_LIGHTING,
@@ -232,6 +238,77 @@ assert.equal(parallaxReferenceState(0, 0), 'offline');
 assert.equal(parallaxShearMode(1, 0.1), 'reference-shear');
 assert.equal(parallaxShearMode(0, 0.4), 'gravity-split');
 assert.equal(parallaxShearMode(0, 0.2), 'nominal');
+
+// Execute the real shared Babylon hazard pass (not just source strings).
+// Interleave other hazard types and a dormant pooled wash, then overflow
+// even the full profile to prove coverage is never limited to three.
+{
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const canvas = { dataset: { babylonScenario: 'parallax-array' } } as unknown as HTMLCanvasElement;
+  const renderer = new BabylonRefineryWorldPresentation(scene, canvas, false);
+  const state = createSimulation(structuredClone(neutralCombatBuild));
+  const wash = (x: number, active = true): Hazard => ({
+    active, x, y: 480, radius: 130 + x / 10, life: 5.6, kind: 'vectorWash', owner: 'enemy',
+  });
+  const first = wash(300), second = wash(660), third = wash(1020), fourth = wash(1380);
+  const dormant = wash(50, false);
+  const gravity: Hazard = { ...wash(500), kind: 'gravityWell' };
+  state.hazards = [dormant, first, gravity, second, third, fourth];
+  const snapshot = structuredClone(state.hazards);
+  const ring = (index: number) => {
+    const mesh = scene.getMeshByName('p27-b5-hazard-ring-' + index);
+    assert.ok(mesh?.isEnabled());
+    assert.ok(mesh.material instanceof StandardMaterial);
+    return { mesh, material: mesh.material };
+  };
+  const checkTier = (detail: number, authoredCount: number) => {
+    assert.equal(parallaxArrayRenderProfile(detail, false).shearInstances, authoredCount);
+    assert.deepEqual(selectParallaxAuthoredShears(state.hazards, detail), [first, second, third, fourth].slice(0, authoredCount));
+    for (const time of [0, 0.83, 1.27]) {
+      state.time = time;
+      renderer['syncHazards'](state, detail);
+      const active = state.hazards.filter(hazard => hazard.active);
+      active.forEach((hazard, index) => {
+        if (hazard.kind !== 'vectorWash') return;
+        const { mesh, material } = ring(index);
+        const authored = selectParallaxAuthoredShears(state.hazards, detail).includes(hazard);
+        if (authored) {
+          assert.ok(material.alpha < 0.05, 'covered wash retains restrained duplicate perimeter');
+        } else {
+          assert.ok(material.alpha >= 0.43, 'every unassigned wash has a readable boundary');
+          assert.ok(Math.abs(mesh.scaling.x - hazard.radius * 0.02) < 1e-9);
+          assert.ok(Math.abs(mesh.scaling.z - hazard.radius * 0.02) < 1e-9);
+          assert.ok(material.emissiveColor.b > 0.9, 'overflow remains a violet shear warning');
+          assert.equal(scene.getTransformNodeByName('p27-b5-hazard-root-' + index)?.position.y, 0.18);
+        }
+      });
+      assert.ok(ring(1).material.alpha > 0.07, 'interleaved gravity keeps its own cue');
+      assert.deepEqual(state.hazards, snapshot, 'presentation must not mutate simulation hazards');
+    }
+  };
+  checkTier(0.5, 1);
+  checkTier(0.62, 2);
+  checkTier(0.9, 3);
+  // Reallocation when the first wash expires must not leave a stale
+  // duplicate on a newly unassigned object or retain inactive pool meshes.
+  first.active = false;
+  renderer['syncHazards'](state, 0.5);
+  assert.deepEqual(selectParallaxAuthoredShears(state.hazards, 0.5), [second]);
+  assert.ok(ring(1).material.alpha < 0.05);
+  assert.ok(ring(2).material.alpha >= 0.43);
+  assert.equal(scene.getMeshByName('p27-b5-hazard-ring-4')?.isEnabled(), false);
+  canvas.dataset.babylonScenario = 'asteroid-refinery';
+  renderer['syncHazards'](state, 0.5);
+  assert.ok(ring(1).material.alpha > 0.2);
+  assert.notEqual(ring(1).mesh.scaling.x, ring(1).mesh.scaling.z, 'other route keeps existing vector-wash shape');
+  state.hazards.forEach(hazard => { hazard.active = false; });
+  renderer['syncHazards'](state, 0.5);
+  assert.equal(scene.getMeshByName('p27-b5-hazard-ring-0')?.isEnabled(), false);
+  renderer.dispose();
+  scene.dispose();
+  engine.dispose();
+}
 // Unlike clipping/recoloring a screenshot, this checks a real scene-only
 // visibility decision tied to the active camera: suppress bright ornamental
 // rings that would be truncated at the lower phone edge, not physical pylons.
@@ -572,9 +649,12 @@ assert.ok(world.includes("const parallaxGravity = this.canvas.dataset.babylonSce
   && /parallaxGravity\s*\?\s*0\.13\s*\+\s*Math\.sin\(state\.time \* presentation\.pulseHz\) \* 0\.022/.test(world),
   'Parallax gravity radius and active glyph must stay real but cannot obscure instrument relief with luminous loops');
 assert.ok(world.includes("const parallaxShearDuplicate = this.canvas.dataset.babylonScenario === 'parallax-array'")
-  && world.includes("hazard.kind === 'vectorWash'")
-  && /parallaxShearDuplicate\s*\?\s*0\.03/.test(world),
-  'already authored violet shear must not get a second large cyan world-ring over the same real hazard');
+  && world.includes("hazard.kind === 'vectorWash' && authoredShears?.has(hazard) === true")
+  && /parallaxShearDuplicate\s*\?\s*0\.03/.test(world)
+  && presentation.includes('const authoredShears = selectParallaxAuthoredShears(vectorWashes, renderBudget.detailScale);')
+  && presentation.includes('const hazard = authoredShears[index];')
+  && presentation.includes('index < PARALLAX_SHEAR_RIG_CAPACITY'),
+  'only the exact active washes assigned real route rigs may dim their shared ring');
 
 assert.ok(readiness.includes("|| mission.location === 'parallax-array');"));
 for (const detail of [

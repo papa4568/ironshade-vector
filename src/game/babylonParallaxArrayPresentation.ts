@@ -13,6 +13,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { getMapNavigationPlan } from './mapNavigation';
+import { PARALLAX_SHEAR_RIG_CAPACITY, parallaxShearRigLimit, selectParallaxAuthoredShears } from './parallaxShearCoverage';
 import { createBabylonPremiumPbrSurfaceLibrary, type BabylonPremiumPbrSurfaceLibrary } from './babylonPremiumPbrSurfaceLibrary';
 import { babylonRouteMarkingWidth, BABYLON_ROUTE_MARKING_WIDTHS } from './babylonRouteMarkings';
 import type { RenderBudgetSnapshot } from './renderQuality';
@@ -52,9 +53,10 @@ export type ParallaxArrayRenderProfile = {
 };
 
 export function parallaxArrayRenderProfile(detailScale: number, _coarse: boolean): ParallaxArrayRenderProfile {
-  if (detailScale < 0.62) return { name: 'performance', frameInstances: 2, carriageInstances: 2, anchorInstances: 4, shearInstances: 1 };
-  if (detailScale < 0.9) return { name: 'balanced', frameInstances: 3, carriageInstances: 3, anchorInstances: 6, shearInstances: 2 };
-  return { name: 'full', frameInstances: 3, carriageInstances: 3, anchorInstances: 8, shearInstances: 3 };
+  const shearInstances = parallaxShearRigLimit(detailScale);
+  if (detailScale < 0.62) return { name: 'performance', frameInstances: 2, carriageInstances: 2, anchorInstances: 4, shearInstances };
+  if (detailScale < 0.9) return { name: 'balanced', frameInstances: 3, carriageInstances: 3, anchorInstances: 6, shearInstances };
+  return { name: 'full', frameInstances: 3, carriageInstances: 3, anchorInstances: 8, shearInstances };
 }
 
 export function parallaxReferenceState(aligned: number, intact: number) {
@@ -1933,7 +1935,7 @@ export class BabylonParallaxArrayPresentation {
     this.shearMaterial.alpha = 0.18;
     this.shearMaterial.disableLighting = true;
     this.shearMaterial.backFaceCulling = false;
-    for (let index = 0; index < 3; index += 1) {
+    for (let index = 0; index < PARALLAX_SHEAR_RIG_CAPACITY; index += 1) {
       const root = new TransformNode('p27-c10-reference-shear-' + index, scene);
       root.parent = this.root;
       const disc = MeshBuilder.CreateCylinder('p27-c10-shear-disc-' + index, { height: 0.04, diameter: 4.80, tessellation: 40 }, scene);
@@ -2142,11 +2144,12 @@ export class BabylonParallaxArrayPresentation {
     });
 
     const vectorWashes = state.hazards.filter(hazard => hazard.active && hazard.kind === 'vectorWash');
+    const authoredShears = selectParallaxAuthoredShears(vectorWashes, renderBudget.detailScale);
     this.shearRigs.forEach((rig, index) => {
-      const enabled = index < profile.shearInstances && index < vectorWashes.length;
+      const enabled = index < authoredShears.length;
       rig.root.setEnabled(enabled);
       if (!enabled) return;
-      const hazard = vectorWashes[index];
+      const hazard = authoredShears[index];
       rig.root.position.set(scaled(hazard.x), 0, scaled(hazard.y));
       const radiusScale = Math.max(0.65, scaled(hazard.radius) / 2.6);
       const pulse = radiusScale * (0.94 + Math.sin(state.time * 7.2 + index) * 0.12);
