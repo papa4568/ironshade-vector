@@ -127,7 +127,7 @@ assert.ok(presentation.includes('root.scaling.set(1.18, 0.68, 1.08);')
   && presentation.includes('massBand.material = fiducialBrass;'),
   'phone-scale metrology hardware must have three distinct grounded silhouettes');
 assert.ok(presentation.includes("0x967954, 0.40, 0.90, 0x8c754e, 0.10")
-  && presentation.includes("0x2e2646, 0.08, 0.96, 0x7350ae, 0.15")
+  && presentation.includes("0x2e2646, 0.08, 0.62, 0x7350ae, 0.15")
   && presentation.includes("tierName === 'performance' ? 3.1 : 4.2")
   && presentation.includes("index === 0 ? 4.0 : 3.6"),
   'highlight control must preserve machined relief instead of white-blue bloom');
@@ -689,7 +689,7 @@ assert.ok(presentation.includes("'p28-g9-pylon-objective-signal-fork-'")
   && presentation.includes("'p28-g9-pylon-objective-diamond-visible-'")
   && presentation.includes("'p28-g9-pylon-objective-diamond-dark-aperture-'")
   && presentation.includes('signalFace.material = objectiveGold;')
-  && presentation.includes("0x344c59, 0.22, 0.94"),
+  && presentation.includes("0x344c59, 0.72, 0.58"),
   'real pylon objectives need bright, supported top-facing diamonds and satin anti-glare caps');
 assert.ok(presentation.includes('p28-g9-physical-datum-objective-beacon')
   && presentation.includes('p28-g9-objective-datum-beacon-crown-')
@@ -835,7 +835,7 @@ assert.ok(presentation.includes("new DynamicTexture('p28-g9-vertical-vernier-etc
   'actual pylons need physical numbered verniers and managed GPU assets');
 assert.ok(presentation.includes("'p28-g9-pylon-camera-vernier-fastener-' + index")
   && presentation.includes("p28-g9-pylon-camera-vernier-steel-mount-")
-  && presentation.includes("0x2e2646, 0.08, 0.96, 0x7350ae, 0.15")
+  && presentation.includes("0x2e2646, 0.08, 0.62, 0x7350ae, 0.15")
   && presentation.includes("{ diameter: 2.48, thickness: 0.16, tessellation: 40 }"),
   'distinct shear anchor insulation and real elite attack ring must remain legible');
 assert.ok(babylon.includes('parallaxContrast ? colorFromHex(0xa6d8e8).scale(0.42)')
