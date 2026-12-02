@@ -1,0 +1,80 @@
+name: P28-G9 Maven access diagnostic (not acceptance)
+on:
+  push:
+    branches: [diagnostic/p28g9-maven-access]
+    paths: ['.github/workflows/p28g9-maven-access-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  public-dependency-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Match Android CI Java toolchain
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Diagnose fixed public Maven coordinates without building or publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'DIAGNOSTIC_ONLY candidate=aeaf8ed9d3a8ad7b860628387b114a3010891cc7 run=46720543152'
+          java -version
+          python3 --version
+          curl --version | head -n 1
+          python3 - <<'PY'
+          import hashlib, subprocess, tempfile, xml.etree.ElementTree as ET
+          from pathlib import Path
+          from concurrent.futures import ThreadPoolExecutor
+          repos = {
+              'canonical-central': 'https://repo.maven.apache.org/maven2',
+              'alternate-central': 'https://repo1.maven.org/maven2',
+              'google': 'https://dl.google.com/dl/android/maven2',
+          }
+          central = [
+              ('org.jetbrains.kotlin', 'kotlin-stdlib', '2.2.0'),
+              ('org.ow2.asm', 'asm', '9.8'),
+              ('commons-io', 'commons-io', '2.16.1'),
+              ('com.google.code.gson', 'gson', '2.11.0'),
+          ]
+          tasks = [(r, c, ext) for r in ('canonical-central', 'alternate-central')
+                   for c in central for ext in ('pom', 'jar')]
+          tasks += [('google', ('com.android.tools.build', 'gradle', '8.13.0'), ext)
+                    for ext in ('pom', 'jar')]
+          def probe(task):
+              repo, (group, artifact, version), ext = task
+              coordinate = f'{group}:{artifact}:{version}'
+              url = f"{repos[repo]}/{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}.{ext}"
+              with tempfile.TemporaryDirectory() as d:
+                  output = Path(d) / 'response'
+                  response = subprocess.run(
+                      ['curl', '--silent', '--show-error', '--location',
+                       '--proto', '=https', '--proto-redir', '=https',
+                       '--connect-timeout', '8', '--max-time', '35',
+                       '--max-filesize', '33554432', '--output', str(output),
+                       '--write-out', 'http=%{http_code} tls=%{ssl_verify_result}',
+                       url], text=True, capture_output=True)
+                  data = output.read_bytes() if output.exists() else b''
+                  valid = False
+                  if response.returncode == 0 and 'http=200 ' in response.stdout:
+                      if ext == 'pom':
+                          try:
+                              valid = ET.fromstring(data).tag.rsplit('}', 1)[-1] == 'project'
+                          except ET.ParseError:
+                              pass
+                      else:
+                          valid = data.startswith(b'PK\x03\x04')
+                  digest = hashlib.sha256(data).hexdigest() if valid else '-'
+                  return (repo, coordinate, ext, response.returncode, response.stdout,
+                          len(data), valid, digest)
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              results = list(pool.map(probe, tasks))
+          for repo, coordinate, ext, rc, status, size, valid, digest in results:
+              print(f'MAVEN_PROBE repo={repo} coordinate={coordinate} type={ext} curl={rc} {status} bytes={size} valid={valid} sha256={digest}')
+          for repo in repos:
+              rows = [row for row in results if row[0] == repo]
+              print(f'MAVEN_PROBE_SUMMARY repo={repo} valid={sum(row[6] for row in rows)}/{len(rows)}')
+          # Evidence only. Neither dependency metadata nor JARs are executed;
+          # this job cannot count as an APK, browser, or product acceptance gate.
+          PY
