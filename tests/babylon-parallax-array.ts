@@ -403,8 +403,8 @@ assert.ok(babylon.includes("const parallaxTouchLanePan = this.canvas.dataset.bab
 assert.ok(babylon.includes('momentumTouchLanePan + cryoTouchLanePan + parallaxTouchLanePan'),
   'Parallax camera should translate eye and target without changing simulation');
 assert.ok(babylon.includes("const parallaxWideFraming = this.canvas.dataset.babylonScenario === 'parallax-array' && !narrow;")
-  && babylon.includes('parallaxWideFraming ? (this.coarse ? 15.5 : 14.0)')
-  && babylon.includes('parallaxWideFraming ? (this.coarse ? 11.7 : 10.7)'),
+  && babylon.includes('parallaxWideFraming ? (this.coarse ? 16.7 : 14.0)')
+  && babylon.includes('parallaxWideFraming ? (this.coarse ? 12.6 : 10.7)'),
   'Parallax Android camera must keep near-deck hardware and live controller inside the world view');
 assert.ok(hudGlance.includes('.game-root[data-location="parallax-array"] .transient-alert-lane.event .combat-alert b'),
   'Parallax tactical alert lane must have a route-scoped mobile treatment');

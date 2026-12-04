@@ -186,7 +186,7 @@ export class BabylonEnemyTelegraphs {
     const activeModes = new Set<BabylonEnemyTelegraphMode>();
     const activeRoles = new Set<Enemy['role']>();
     let activeTelegraphs = 0;
-    let visibleWarning: { active: number; id: string; last: string; remaining: number } | null = null;
+    const visibleWarnings: { active: number; id: string; last: string; remaining: number }[] = [];
     let bossPatternCue = 'idle';
     let bossPhaseCue = 'idle';
     let transitionStrength = 0;
@@ -226,10 +226,9 @@ export class BabylonEnemyTelegraphs {
           this.scene.getTransformMatrix(), viewport);
         const x = (screen.x - viewport.x) / viewport.width;
         const y = (screen.y - viewport.y) / viewport.height;
-        if (screen.z >= 0 && screen.z <= 1 && x >= 0.12 && x <= 0.88 && y >= 0.14 && y <= 0.82
-            && (!visibleWarning || enemy.telegraph > visibleWarning.remaining)) {
-          visibleWarning = { active: 1, id: String(enemy.id),
-            last: this.canvas.dataset.babylonEnemyTelegraphLast ?? '', remaining: enemy.telegraph };
+        if (screen.z >= 0 && screen.z <= 1 && x >= 0.12 && x <= 0.88 && y >= 0.14 && y <= 0.82) {
+          visibleWarnings.push({ active: 1, id: String(enemy.id),
+            last: this.canvas.dataset.babylonEnemyTelegraphLast ?? '', remaining: enemy.telegraph });
         }
       }
       activeModes.add(profile.mode);
@@ -245,7 +244,7 @@ export class BabylonEnemyTelegraphs {
     }
 
     this.canvas.dataset.babylonEnemyTelegraphActive = String(activeTelegraphs);
-    this.canvas.dataset.babylonVisibleWarningSample = visibleWarning ? JSON.stringify(visibleWarning) : '';
+    this.canvas.dataset.babylonVisibleWarningSample = visibleWarnings.length ? JSON.stringify(visibleWarnings) : '';
     this.canvas.dataset.babylonEnemyTelegraphModes = [...activeModes].sort().join(',');
     this.canvas.dataset.babylonEnemyTelegraphRoles = [...activeRoles].sort().join(',');
     this.canvas.dataset.babylonEnemyTelegraphEffectsMode = effectsMode;

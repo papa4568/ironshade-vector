@@ -143,7 +143,7 @@ assert.equal(
     scene.activeCamera = camera;
     scene.setTransformMatrix(camera.getViewMatrix(true), camera.getProjectionMatrix(true));
     syncReadOnly(telegraphs, state, 1);
-    const sample = JSON.parse(canvas.dataset.babylonVisibleWarningSample || 'null');
+    const [sample] = JSON.parse(canvas.dataset.babylonVisibleWarningSample || '[]');
     assert.equal(sample?.id, String(enemy.id), 'An active onscreen warning must identify its true source.');
     const away = new Vector3(100, 0, 0);
     camera.position.addInPlace(away);

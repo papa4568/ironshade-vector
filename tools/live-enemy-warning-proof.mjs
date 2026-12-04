@@ -17,3 +17,18 @@ export function auditLiveWarningCapture(before, after) {
   return Boolean(a && b && a.remaining >= 0.28 && a.id === b.id
     && a.cue === b.cue && b.remaining <= a.remaining);
 }
+
+// Match all currently projected sources. A different enemy becoming the
+// highest-countdown source must not invalidate a still-active captured attack.
+export function liveWarningCandidates(samples) {
+  return Array.isArray(samples) ? samples.filter(sample => (liveWarningSample(sample)?.remaining ?? 0) >= 0.28) : [];
+}
+
+export function findLiveWarningPair(before, after) {
+  if (!Array.isArray(after)) return null;
+  for (const warningBefore of liveWarningCandidates(before)) {
+    const warningAfter = after.find(sample => auditLiveWarningCapture(warningBefore, sample));
+    if (warningAfter) return { warningBefore, warningAfter };
+  }
+  return null;
+}

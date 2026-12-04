@@ -2764,10 +2764,10 @@ export class BabylonCombatRenderer implements CombatGraphicsBackend {
     // gameplay warning ranges and the full-size touch HUD.
     const cameraHeight = narrow ? 18 : cryoWideFraming ? (this.coarse ? 16.8 : 15.1)
       : momentumWideFraming ? (this.coarse ? 17.0 : 15.2)
-        : parallaxWideFraming ? (this.coarse ? 15.5 : 14.0) : this.coarse ? 14.8 : 12.8;
+        : parallaxWideFraming ? (this.coarse ? 16.7 : 14.0) : this.coarse ? 14.8 : 12.8;
     const cameraOffset = narrow ? 13.2 : cryoWideFraming ? (this.coarse ? 12.9 : 11.7)
       : momentumWideFraming ? (this.coarse ? 12.9 : 11.6)
-        : parallaxWideFraming ? (this.coarse ? 11.7 : 10.7) : this.coarse ? 11.2 : 9.8;
+        : parallaxWideFraming ? (this.coarse ? 12.6 : 10.7) : this.coarse ? 11.2 : 9.8;
     const offsetX = cameraFeedback?.worldOffsetX ?? 0;
     const offsetZ = cameraFeedback?.worldOffsetZ ?? 0;
     // The Annex's active fight extends into the lower-right touch lane.

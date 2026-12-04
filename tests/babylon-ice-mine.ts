@@ -11,6 +11,7 @@ import { getMapNavigationPlan } from '../src/game/mapNavigation';
 import { BABYLON_ROUTE_MARKING_WIDTHS } from '../src/game/babylonRouteMarkings';
 import { createDefaultCampaign, generateStandardContracts } from '../src/game/campaign';
 import { auditAuthoredVisualProvenance, auditIceWarningCapture } from '../tools/p28g5-ice-provenance.mjs';
+import { findLiveWarningPair, liveWarningCandidates } from '../tools/live-enemy-warning-proof.mjs';
 import { auditBrightEdgeMargins } from '../tools/p28g5-bright-edge.mjs';
 
 function read(path: string) {
@@ -288,6 +289,28 @@ for (const bad of [
   { ...laterIceWarning, last: 'invalid' },
 ]) assert(!auditIceWarningCapture(activeIceWarning, bad));
 assert(!auditIceWarningCapture({ ...activeIceWarning, last: activeIceWarning.last.replace('0.61', '0.20') }, laterIceWarning));
+// Native capture must survive a change in the highest-countdown enemy
+// without granting evidence to a newly started, unrelated or expired attack.
+const otherWarning = { ...activeIceWarning, id: '18', last: activeIceWarning.last.replace('0.61', '0.85') };
+const otherLater = { ...otherWarning, last: otherWarning.last.replace('0.85', '0.56') };
+assert(findLiveWarningPair([activeIceWarning, otherWarning], [otherLater, laterIceWarning])?.warningAfter === laterIceWarning,
+  'Match the persistent attack even if rendered source ordering changes');
+assert(findLiveWarningPair([activeIceWarning, otherWarning], [otherLater])?.warningBefore === otherWarning,
+  'Other remaining same-source attacks may attest the native frame');
+assert(findLiveWarningPair([activeIceWarning], [otherLater]) === null, 'A new source cannot attest the captured frame');
+assert(findLiveWarningPair([activeIceWarning], [{ ...laterIceWarning, last: laterIceWarning.last.replace('0.32', '0.80') }]) === null,
+  'A restarted attack cannot attest the captured frame');
+assert(liveWarningCandidates([null, activeIceWarning, { ...activeIceWarning, last: activeIceWarning.last.replace('0.61', '0.20') }]).length === 1,
+  'Only active valid warnings with remaining capture time are eligible');
+const captureHelper = read('tools/live-enemy-warning-capture.mjs');
+const nativeCaptureAt = captureHelper.indexOf("adb('shell', 'screencap', '-p', remote)");
+const postSampleAt = captureHelper.indexOf('const after = await readSample()', nativeCaptureAt);
+const pullAt = captureHelper.indexOf("adb('pull', remote, path)", postSampleAt);
+const auditAt = captureHelper.indexOf('auditGameplayFrame(decodeScreenshotPng(png))', pullAt);
+assert(nativeCaptureAt >= 0 && postSampleAt > nativeCaptureAt && pullAt > postSampleAt && auditAt > pullAt,
+  'Native screenshot bracketing excludes transfer and pixel decoding latency');
+assert(captureHelper.includes('await recoverFrame(path);') && captureHelper.includes('else if (match)'),
+  'Obstruction recovery must not be accepted as the bracketed attack image');
 // Exact-APK normal/action proof must exercise genuine Ice Mine cycle-three
 // deployment and reject missing textures, fallback slots and pale route bands.
 const capture = read('tools/android-p28g5-ice-capture.mjs');
@@ -306,7 +329,8 @@ assert(
     && capture.includes("Number(d.babylonRouteMarkingMaxWidth) <= 0.20")
     && capture.includes("actionInput: 'manual-aim+live-touch-fire'")
     && capture.includes('shotsAfter > shotsBefore')
-    && capture.includes('auditIceWarningCapture(beforeWarning, afterWarning)')
+    && capture.includes('captureLiveEnemyWarning({')
+    && capture.includes('readSample: () => evaluate(warningSnapshot)')
     && verifier.includes('auditIceWarningCapture(state.warningBefore, state.warningAfter)')
     && capture.includes("Input.dispatchTouchEvent")
     && shell.includes('android-p28g5-ice-mine-normal.png')
