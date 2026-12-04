@@ -8,3 +8,11 @@ export function compactTacticalHazardCue(message: string): string {
   const meaningful = generic ? parts.slice(1) : parts;
   return meaningful.slice(0, 2).join(' // ') || message;
 }
+
+/** Retain the actionable objective without repeating the full briefing across
+ * the playfield. The original remains in aria-label/title. */
+export function compactIceTacticalCue(message: string): string {
+  if (message.startsWith('SUBSURFACE ICE-MINING INSTALLATION'))
+    return 'ISOLATE BOTH THAW-GRID BRANCHES';
+  return compactTacticalHazardCue(message);
+}

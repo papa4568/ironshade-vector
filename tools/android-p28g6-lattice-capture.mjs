@@ -3,6 +3,7 @@
 import { writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { captureAcceptedG6Frame } from './p28g6-android-frame.mjs';
+import { liveWarningSample, auditLiveWarningCapture } from './live-enemy-warning-proof.mjs';
 
 const endpoint = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9222';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -298,16 +299,45 @@ try {
       }
       if (shotsAfter > shotsBefore) {
         await waitFor(ready, 'live-fire Annex authored scene', 20_000);
-        actionBytes = await capture('android-p28g6-lattice-annex-action.png');
       }
     } finally {
       await touch('touchEnd', 310 + attempt, combatInput.fireX, combatInput.fireY);
     }
     if (shotsAfter <= shotsBefore) await sleep(400);
   }
-  if (shotsAfter <= shotsBefore || actionBytes < 20_000) {
+  if (shotsAfter <= shotsBefore) {
     throw new Error('P28-G6 combat screenshot requires real shots after touch FIRE, got ' + shotsBefore + '->' + shotsAfter);
   }
+  // A shot count alone can select an idle frame between enemy wind-ups.
+  // Observe the rendered attack on both sides of the native screenshot.
+  // No simulation pause, synthetic telegraph, recoloring or edited frame.
+  const warningSnapshot = `(() => {
+    const raw = document.querySelector('canvas')?.dataset.babylonVisibleWarningSample;
+    return raw ? JSON.parse(raw) : null;
+  })()`;
+  let warningBefore = null;
+  let warningAfter = null;
+  const warningDeadline = Date.now() + 45_000;
+  while (Date.now() < warningDeadline) {
+    const beforeWarning = await evaluate(warningSnapshot);
+    if ((liveWarningSample(beforeWarning)?.remaining ?? 0) < 0.28) {
+      await sleep(80);
+      continue;
+    }
+    const bytes = await capture('android-p28g6-lattice-annex-action.png');
+    const afterWarning = await evaluate(warningSnapshot);
+    if (auditLiveWarningCapture(beforeWarning, afterWarning)) {
+      warningBefore = beforeWarning;
+      warningAfter = afterWarning;
+      actionBytes = bytes;
+      break;
+    }
+    await sleep(80);
+  }
+  if (actionBytes < 20_000 || !auditLiveWarningCapture(warningBefore, warningAfter)) {
+    throw new Error('P28-G6 no real active enemy warning bracketed the action screenshot');
+  }
+  console.log('P28G6_LIVE_WARNING_FRAME_PASS ' + JSON.stringify({ warningBefore, warningAfter }));
   const result = await evaluate(`(() => {
     const canvas = document.querySelector('canvas');
     const d = canvas?.dataset ?? {};
@@ -343,7 +373,7 @@ try {
     normalScreenshot: 'android-p28g6-lattice-annex-normal.png',
     actionScreenshot: 'android-p28g6-lattice-annex-action.png',
     screenshotsBytes: [normalBytes, actionBytes], beforePosition: before,
-    actionInput: 'manual-aim+live-touch-fire', shotsBefore, shotsAfter,
+    actionInput: 'manual-aim+live-touch-fire', shotsBefore, shotsAfter, warningBefore, warningAfter,
     beforeAssetIds: beforeVisual.assetIds, beforeArtState: beforeVisual.artState,
     beforePremium: beforeVisual.premium, beforeIbl: beforeVisual.ibl, ...result,
   }, null, 2) + '\n');

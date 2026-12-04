@@ -281,6 +281,9 @@ export class BabylonLatticeAnnexPresentation {
             service, side * 0.303, height * 0.48, face * 0.377, 0.06, height * 0.70, 0.052);
         }
       }
+      // Shorter decorative survey columns open the combat sightline.
+      // Floor sockets, station positions and colliders stay fixed.
+      root.scaling.y = 0.72;
       this.referencePylons.push(root);
     });
 

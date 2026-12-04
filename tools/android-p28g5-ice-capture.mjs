@@ -289,9 +289,8 @@ try {
   // Observe the rendered attack on both sides of the native screenshot.
   // No simulation pause, synthetic telegraph, recoloring or edited frame.
   const warningSnapshot = `(() => {
-    const d = document.querySelector('canvas')?.dataset;
-    return { active: Number(d?.babylonEnemyTelegraphActive ?? 0),
-      id: d?.babylonEnemyTelegraphLastId ?? '', last: d?.babylonEnemyTelegraphLast ?? '' };
+    const raw = document.querySelector('canvas')?.dataset.babylonVisibleWarningSample;
+    return raw ? JSON.parse(raw) : null;
   })()`;
   let warningBefore = null;
   let warningAfter = null;

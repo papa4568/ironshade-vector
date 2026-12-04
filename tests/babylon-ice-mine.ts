@@ -1,3 +1,4 @@
+import { compactIceTacticalCue } from '../src/game/compactTacticalCue';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -57,6 +58,9 @@ assert(renderer.includes("const iceContrast = this.canvas.dataset.babylonScenari
   && renderer.includes("iceMineNearThreatLookAhead - iceMineTouchLanePan")
   && renderer.includes("iceMineNearThreatLookAhead + iceMineTouchLanePan"),
   'Ice Mine real hostile mesh contrast and touch-lane framing must remain route-local');
+assert(compactIceTacticalCue('SUBSURFACE ICE-MINING INSTALLATION // ISOLATE BOTH THAW-GRID BRANCHES BEFORE DAMAGED HEATING LINES DESTABILIZE THE BORE WALLS. // BREACH GUARD') === 'ISOLATE BOTH THAW-GRID BRANCHES', 'Ice tactical compact cue case 1');
+assert(compactIceTacticalCue('TACTICAL ALERT // DAMAGED GRID // KEEP CLEAR // extra detail') === 'DAMAGED GRID // KEEP CLEAR', 'Ice tactical compact cue case 2');
+assert(compactIceTacticalCue('BREACH GUARD') === 'BREACH GUARD', 'Ice tactical compact cue case 3');
 const telegraphs = read('src/game/babylonEnemyTelegraphs.ts');
 const ice = read('src/game/babylonIceMinePresentation.ts');
 assert(telegraphs.includes("const iceWarning = this.canvas.dataset.babylonScenario === 'ice-mine'")

@@ -1,5 +1,6 @@
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -49,6 +50,7 @@ type TelegraphVisual = {
   phaseInner: Mesh;
   phaseSpokes: Mesh[];
   annexAttackTicks: Mesh[];
+  windupGlyph?: Mesh[];
   attackMaterial: StandardMaterial;
   laneMaterial: StandardMaterial;
   phaseMaterial: StandardMaterial;
@@ -184,6 +186,7 @@ export class BabylonEnemyTelegraphs {
     const activeModes = new Set<BabylonEnemyTelegraphMode>();
     const activeRoles = new Set<Enemy['role']>();
     let activeTelegraphs = 0;
+    let visibleWarning: { active: number; id: string; last: string; remaining: number } | null = null;
     let bossPatternCue = 'idle';
     let bossPhaseCue = 'idle';
     let transitionStrength = 0;
@@ -212,6 +215,23 @@ export class BabylonEnemyTelegraphs {
       const profile = babylonEnemyTelegraphProfile(enemy);
       this.syncAttackVisual(visual, enemy, state, profile);
       activeTelegraphs += 1;
+      // Use the actual enabled warning mesh and camera projection, not the
+      // last enemy in the simulation pool, to select a capture candidate.
+      if (visual.windupGlyph?.[0]?.isEnabled() && this.scene.activeCamera) {
+        const glyph = visual.windupGlyph[0];
+        const engine = this.scene.getEngine();
+        const viewport = this.scene.activeCamera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
+        glyph.computeWorldMatrix(true);
+        const screen = Vector3.Project(glyph.getAbsolutePosition(), Matrix.Identity(),
+          this.scene.getTransformMatrix(), viewport);
+        const x = (screen.x - viewport.x) / viewport.width;
+        const y = (screen.y - viewport.y) / viewport.height;
+        if (screen.z >= 0 && screen.z <= 1 && x >= 0.12 && x <= 0.88 && y >= 0.14 && y <= 0.82
+            && (!visibleWarning || enemy.telegraph > visibleWarning.remaining)) {
+          visibleWarning = { active: 1, id: String(enemy.id),
+            last: this.canvas.dataset.babylonEnemyTelegraphLast ?? '', remaining: enemy.telegraph };
+        }
+      }
       activeModes.add(profile.mode);
       activeRoles.add(enemy.role);
       if (enemy.role === 'boss') bossPatternCue = `${enemy.bossPattern}:${profile.mode}`;
@@ -225,6 +245,7 @@ export class BabylonEnemyTelegraphs {
     }
 
     this.canvas.dataset.babylonEnemyTelegraphActive = String(activeTelegraphs);
+    this.canvas.dataset.babylonVisibleWarningSample = visibleWarning ? JSON.stringify(visibleWarning) : '';
     this.canvas.dataset.babylonEnemyTelegraphModes = [...activeModes].sort().join(',');
     this.canvas.dataset.babylonEnemyTelegraphRoles = [...activeRoles].sort().join(',');
     this.canvas.dataset.babylonEnemyTelegraphEffectsMode = effectsMode;
@@ -249,6 +270,7 @@ export class BabylonEnemyTelegraphs {
     this.canvas.dataset.babylonBossPatternCue = 'idle';
     this.canvas.dataset.babylonBossPhaseCue = 'idle';
     this.canvas.dataset.babylonBossPhaseTransition = '0.00';
+    this.canvas.dataset.babylonVisibleWarningSample = '';
     this.canvas.dataset.babylonEnemyTelegraphRelease = reason;
   }
 
@@ -258,6 +280,7 @@ export class BabylonEnemyTelegraphs {
     for (const visual of this.visuals.values()) this.disposeVisual(visual);
     this.visuals.clear();
     this.bossPhaseTracking.clear();
+    this.canvas.dataset.babylonVisibleWarningSample = '';
     this.canvas.dataset.babylonEnemyTelegraphs = 'disposed';
   }
 
@@ -445,6 +468,7 @@ export class BabylonEnemyTelegraphs {
     visual.sideB.setEnabled(false);
     visual.pulseRing.setEnabled(false);
     for (const tick of visual.annexAttackTicks) tick.setEnabled(false);
+    for (const part of visual.windupGlyph ?? []) part.setEnabled(false);
     visual.targetRing.setEnabled(false);
     visual.targetCrossA.setEnabled(false);
     visual.targetCrossB.setEnabled(false);
@@ -461,8 +485,6 @@ export class BabylonEnemyTelegraphs {
     profile: BabylonEnemyTelegraphProfile,
   ) {
     const signal = colorFromHex(profile.color);
-    visual.attackMaterial.diffuseColor = signal.scale(0.18);
-    visual.attackMaterial.emissiveColor = signal;
     const momentumWarning = this.canvas.dataset.babylonScenario === 'momentum-exchange';
     // Lattice Annex retains the full warning endpoint, source ring and attack
     // ticks. Only the semi-transparent *fill* of its long rifle lanes is
@@ -472,15 +494,19 @@ export class BabylonEnemyTelegraphs {
     const cryoWarning = this.canvas.dataset.babylonScenario === 'cryo-reserve';
     const parallaxWarning = this.canvas.dataset.babylonScenario === 'parallax-array';
     const iceWarning = this.canvas.dataset.babylonScenario === 'ice-mine';
+    const readableWindup = iceWarning || annexWarning;
+    const warningSignal = readableWindup ? colorFromHex(0xffae43) : signal;
+    visual.attackMaterial.diffuseColor = warningSignal.scale(0.18);
+    visual.attackMaterial.emissiveColor = warningSignal;
     visual.attackMaterial.alpha = clamp01((momentumWarning ? 0.46 : parallaxWarning ? 0.36 : cryoWarning ? 0.60 : 0.66)
       + Math.sin(state.time * 10 + enemy.id * 0.73) * (momentumWarning || parallaxWarning ? 0.055 : 0.1));
     // Ice Mine needs a readable perimeter over the crosshatched deck and
     // partially occluding enemy feet. Keep its separately translucent lane.
-    if (iceWarning) {
+    if (readableWindup) {
       visual.attackMaterial.alpha = clamp01(0.90 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.06);
     }
-    visual.laneMaterial.diffuseColor = signal.scale(0.18);
-    visual.laneMaterial.emissiveColor = signal.scale(cryoWarning || parallaxWarning ? 0.72 : 1);
+    visual.laneMaterial.diffuseColor = warningSignal.scale(0.18);
+    visual.laneMaterial.emissiveColor = warningSignal.scale(cryoWarning || parallaxWarning ? 0.72 : 1);
     visual.laneMaterial.alpha = annexWarning
       ? clamp01(0.17 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.025)
       : momentumWarning
@@ -525,6 +551,27 @@ export class BabylonEnemyTelegraphs {
       this.canvas.dataset.babylonBossGroundLock = `${targetX.toFixed(1)},${targetY.toFixed(1)}`;
     }
 
+    // A small open chevron above the wind-up source remains identifiable
+    // when the ground ring is partly behind an armored actor or prop.
+    // No filled marker, overlay depth bypass, idle signal or extra hitbox.
+    if (readableWindup) {
+      if (!visual.windupGlyph) {
+        visual.windupGlyph = [-1, 1].map((side, index) => {
+          const part = MeshBuilder.CreateBox('p28-g5-g6-live-windup-chevron-' + enemy.id + '-' + index,
+            { width: 0.54, height: 0.09, depth: 0.13 }, this.scene);
+          part.parent = visual.root;
+          part.material = visual.attackMaterial;
+          part.isPickable = false;
+          part.position.set(-0.08, 2.82, side * 0.19);
+          part.rotation.y = side * Math.PI / 4;
+          return part;
+        });
+      }
+      for (const part of visual.windupGlyph) {
+        part.position.y = enemy.role === 'boss' ? 3.7 : enemy.role === 'elite' ? 3.15 : 2.82;
+        part.setEnabled(true);
+      }
+    }
     visual.root.rotation.y = Math.atan2(-direction.y, direction.x);
     const laneLength = Math.max(0.08, scaled(laneRange));
     // Preserve the full warning reach, source/target rings and orange attack

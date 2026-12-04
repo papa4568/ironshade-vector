@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { decodeScreenshotPng, auditGameplayPair } from '../scripts/verify-p28g2-gameplay-frames.mjs';
 import { auditLatticeVisualProvenance } from './p28g6-lattice-provenance.mjs';
 import { auditBrightEdgeMargins } from './p28g5-bright-edge.mjs';
+import { auditLiveWarningCapture } from './live-enemy-warning-proof.mjs';
 
 const [normalPath, actionPath, reportPath, provenancePath] = process.argv.slice(2);
 if (!normalPath || !actionPath || !reportPath || !provenancePath)
@@ -13,8 +14,10 @@ const pixels = auditGameplayPair(normal, action);
 const margins = { normal: auditBrightEdgeMargins(normal), action: auditBrightEdgeMargins(action) };
 const state = JSON.parse(readFileSync(provenancePath, 'utf8'));
 const provenance = auditLatticeVisualProvenance(state);
+const liveWarning = auditLiveWarningCapture(state.warningBefore, state.warningAfter);
 const report = { task: 'P28-G6', ...pixels,
-  valid: pixels.valid && margins.normal.valid && margins.action.valid,
+  valid: pixels.valid && margins.normal.valid && margins.action.valid && liveWarning,
+  liveWarning,
   margins, provenance };
 writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');
 if (state.capturedRoute !== 'lattice-annex' || !report.valid || !provenance.valid)

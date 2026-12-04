@@ -133,6 +133,7 @@ assert.ok(presentation.includes('this.groundingTexture.dispose()'));
 assert.ok(presentation.includes('this.enemyGrounding.delete(id)'));
 assert.ok(presentation.includes('this.referencePylons.slice(0, 5)'));
 assert.ok(presentation.includes('contact.position.set(pylon.position.x, 0.042, pylon.position.z)'));
+assert.ok(presentation.includes('root.scaling.y = 0.72;\n      this.referencePylons.push(root);'));
 assert.ok(!presentation.includes('contact.position.set(worldW * fraction, 0.042, cz)'));
 
 // Review-driven visual controls must keep metrology guides dim and

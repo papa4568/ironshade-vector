@@ -35,7 +35,7 @@ import { groundLootPresentation, type GroundLootReceipt } from '../game/fieldLoo
 import { carryExpeditionLoot } from '../game/expeditionCarry';
 import { classSkillIconAssets, operatorClassIconAssets } from '../game/mobileUiAssets';
 import { biomeWorldState, hazardWorldPresentation, interactableWorldPresentation } from '../game/worldMaterialPolish';
-import { compactTacticalHazardCue } from '../game/compactTacticalCue';
+import { compactIceTacticalCue, compactTacticalHazardCue } from '../game/compactTacticalCue';
 
 type Props = { build: CombatBuild; mission: Contract; profileSettings: ProfileSettings; consumables: ConsumableInventory; buildLabel: string; operatorFaction: EquipmentFaction | null; onProfileSettingsChange: (settings: Partial<ProfileSettings>) => void; onConsumablesChange: (consumables: ConsumableInventory) => void; onMissionResolve: (telemetry: Telemetry, depth: 'safe' | 'deep', salvageTags: number, expeditionProgress?: ExpeditionProgress, fieldLoot?: GroundLootReceipt[]) => void; onAttemptFailed: (telemetry: Telemetry) => void; onReturnToHub: () => void };
 type HudState = { classId: 'vanguard' | 'vector' | 'systems' | 'none'; classLabel: string; classDetail: string; classActive: boolean; hp: number; maxHp: number; armor: number; maxArmor: number; capacitor: number; maxCapacitor: number; mag: number; heat: number; weapon: WeaponId; ability: [number, number, number]; dodge: number; reload: number; venting: boolean; dead: boolean; complete: boolean; kills: number; squadRemaining: number; extractionReady: boolean; pressureState: string; pressure: number; gravity: number; eventText: string; eventT: number; contextLabel: string; bossActive: boolean; bossLabel: string; bossHp: number; bossMaxHp: number; bossArmor: number; bossMaxArmor: number; bossPhase: number; bossPattern: string; commandTargetMutationNames: string[]; bossPhaseMutationNames: string[]; vacuumExposure: number; disrupted: number; consumableCooldown: number; damageDealt: number; damageTaken: number; shots: Record<WeaponId, number>; abilityUses: [number, number, number] };
@@ -1539,6 +1539,7 @@ export default function GameCanvas({ build, mission, profileSettings, consumable
   // landscape callout contains the one immediate action the player needs.
   // Long mission titles previously hid the entire lower lab/transfer lane.
   const tacticalRouteCue = (message: string) => {
+    if (activeMission.location === 'ice-mine') return compactIceTacticalCue(message);
     if (activeMission.location === 'cryo-reserve') {
       // Android's compact combat banner is not the director transcript.
       // Retain that full event in its existing accessible aria-label/title.
