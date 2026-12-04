@@ -123,7 +123,7 @@ assert.equal(
     assert.ok(ring && (ring.material?.alpha ?? 0) >= 0.84, 'Ice Mine source warnings must retain strong combat readability.');
     assert.ok(ring.scaling.x >= 1.49 && ring.position.y === 0.09, 'Ice Mine source ring must extend beyond the enemy feet and rise above the floor.');
     assert.notEqual(lane?.material, ring.material, 'Floor-fill transparency must not weaken the warning markers.');
-    assert.ok((lane?.material?.alpha ?? 1) <= 0.08, 'Ice Mine lane must stay translucent even when the perimeter is brighter.');
+    assert.ok((lane?.material?.alpha ?? 0) >= 0.105 - 1e-6 && (lane?.material?.alpha ?? 1) <= 0.135 + 1e-6, 'Ice Mine lane must remain distinct but translucent during a real warning.');
     const ticks = Array.from({ length: 4 }, (_, i) => scene.getMeshByName('p28-g6-attack-warning-tick-' + enemy.id + '-' + i));
     assert.ok(ticks.every(tick => tick?.isEnabled() && tick.position.y === 0.11), 'Four raised warning teeth must distinguish Ice Mine attack sources from passive circles.');
     canvas.dataset.babylonScenario = 'asteroid-refinery';

@@ -4,6 +4,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { BabylonRefineryWorldPresentation } from '../src/game/babylonWorldPresentation';
+import { PARALLAX_INSTRUMENT_ENVELOPES, parallaxBaselineStations } from '../src/game/parallaxMetrologyLayout';
 import { selectParallaxAuthoredShears } from '../src/game/parallaxShearCoverage';
 import { createSimulation, neutralCombatBuild, type Hazard } from '../src/game/sim';
 import {
@@ -132,17 +133,38 @@ assert.ok(presentation.includes('root.scaling.set(1.18, 0.68, 1.08);')
   && presentation.includes('p28-g9-carriage-top-travel-scale-notch-')
   && presentation.includes('massBand.material = fiducialBrass;'),
   'phone-scale metrology hardware must have three distinct grounded silhouettes');
-assert.ok(presentation.includes("0x967954, 0.40, 0.90, 0x8c754e, 0.10")
+assert.ok(presentation.includes("0x80664d, 0.68, 0.53, 0x8c754e, 0.045")
   && presentation.includes("0x2e2646, 0.08, 0.62, 0x7350ae, 0.15")
   && presentation.includes("tierName === 'performance' ? 3.1 : 4.2")
   && presentation.includes("index === 0 ? 4.0 : 3.6"),
   'highlight control must preserve machined relief instead of white-blue bloom');
 
+// Compact visual envelopes must never alter the simulation or the hazard rigs.
+assert.deepEqual(PARALLAX_INSTRUMENT_ENVELOPES, {
+  pylon: [0.82, 0.70, 0.82], frame: [1, 0.80, 1],
+  carriage: [0.90, 0.78, 0.90], console: [0.90, 0.80, 0.90],
+});
+for (const kind of Object.keys(PARALLAX_INSTRUMENT_ENVELOPES)) {
+  assert.ok(presentation.includes('root.scaling.set(...PARALLAX_INSTRUMENT_ENVELOPES.' + kind + ');'));
+}
+const baselineStations = parallaxBaselineStations();
+assert.equal(baselineStations.length, 13);
+assert.deepEqual(baselineStations.filter(station => station.major).map(station => station.station), [5, 10]);
+baselineStations.forEach((station, index) => {
+  assert.equal(station.fraction, (index + 1) / 14);
+});
+assert.ok(presentation.includes('ruler.parent = datum;')
+  && presentation.includes('ruler.material = baselineScale;')
+  && presentation.includes('baselineScale.albedoTexture = this.baselineScaleTexture;')
+  && presentation.includes('baselineScale.bumpTexture = this.datumNormalTexture;')
+  && presentation.includes('this.baselineScaleTexture.dispose();')
+  && presentation.includes('const localX = (station.fraction - 0.5) * length;'),
+  'Real baseline surface and registration tabs must share the same physical station layout');
 // Macro-scale long-baseline markings must be physically bolted to the real
 // conductor bars (not tiny subpixel stripes or wide navigation ribbons).
 assert.ok(presentation.includes("p28-g9-baseline-insulated-cross-tie-")
   && presentation.includes("p28-g9-baseline-major-brass-station-")
-  && presentation.includes("majorStation ? 0.96 : 0.56")
+  && presentation.includes("majorStation ? 0.23 : 0.14")
   && presentation.includes("majorStation ? calibrationInk : counterweightMetal")
   && presentation.includes("fiducialBrass, 0, 0.055, side * 0.36, length - 0.34, 0.11, 0.12")
   && presentation.includes("calibrationInk.bumpTexture = this.datumNormalTexture;"),

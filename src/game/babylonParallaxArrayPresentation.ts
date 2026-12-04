@@ -13,6 +13,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { getMapNavigationPlan } from './mapNavigation';
+import { PARALLAX_INSTRUMENT_ENVELOPES, parallaxBaselineStations } from './parallaxMetrologyLayout';
 import { PARALLAX_SHEAR_RIG_CAPACITY, parallaxShearRigLimit, selectParallaxAuthoredShears } from './parallaxShearCoverage';
 import { createBabylonPremiumPbrSurfaceLibrary, type BabylonPremiumPbrSurfaceLibrary } from './babylonPremiumPbrSurfaceLibrary';
 import { babylonRouteMarkingWidth, BABYLON_ROUTE_MARKING_WIDTHS } from './babylonRouteMarkings';
@@ -143,6 +144,7 @@ export class BabylonParallaxArrayPresentation {
   private readonly iblTexture: CubeTexture;
   private readonly datumAlbedoTexture: DynamicTexture;
   private readonly datumNormalTexture: DynamicTexture;
+  private readonly baselineScaleTexture: DynamicTexture;
   private readonly calibrationDisplayTexture: DynamicTexture;
   private readonly calibrationDisplayMaterial: StandardMaterial;
   private readonly massScaleTexture: DynamicTexture;
@@ -212,7 +214,7 @@ export class BabylonParallaxArrayPresentation {
     // violet danger cues and cyan status without replacing textured housings.
     const graduation = pbr(scene, 'p28-g9-machined-brass-datum', 0x856747, 0.35, 0.76);
     const fiducialBrass = pbr(scene, 'p28-g9-bold-graduated-brass', 0x816a50, 0.54, 0.78, 0x8f7654, 0.025);
-    const calibrationInk = pbr(scene, 'p28-g9-contrasting-machined-scale-graduations', 0x967954, 0.40, 0.90, 0x8c754e, 0.10);
+    const calibrationInk = pbr(scene, 'p28-g9-contrasting-machined-scale-graduations', 0x80664d, 0.68, 0.53, 0x8c754e, 0.045);
     const counterweightMetal = pbr(scene, 'p28-g9-moving-inertial-counterweight', 0x344c59, 0.72, 0.58, 0x1b3641, 0.035);
     const shearCeramic = pbr(scene, 'p28-g9-insulated-violet-shear-ceramic', 0x2e2646, 0.08, 0.62, 0x7350ae, 0.15);
     const referenceScreen = pbr(scene, 'p28-g9-calibration-console-screen', 0x163849, 0.18, 0.48, 0x72d1c7, 0.28);
@@ -387,10 +389,37 @@ export class BabylonParallaxArrayPresentation {
     // the separate machined conductor/scale material real albedo relief
     // as well; narrow brass tick marks keep their contrasting finish.
     calibrationInk.albedoTexture = this.datumAlbedoTexture;
+    // The uninterrupted top of the physical reference beam carries a ruled
+    // instrument-metal surface. Marked stations correspond to the raised
+    // registration tabs, not to a route guide, hazard or HUD element.
+    this.baselineScaleTexture = new DynamicTexture('p28-g9-baseline-engraved-scale-atlas',
+      { width: 1024, height: 128 }, scene, false);
+    const baselineInk = this.baselineScaleTexture.getContext();
+    baselineInk.fillStyle = '#768994';
+    baselineInk.fillRect(0, 0, 1024, 128);
+    baselineInk.fillStyle = '#243943';
+    baselineInk.fillRect(0, 8, 1024, 5);
+    baselineInk.fillRect(0, 115, 1024, 5);
+    for (const station of parallaxBaselineStations()) {
+      const x = Math.round(station.fraction * 1024);
+      baselineInk.fillStyle = station.major ? '#15252d' : '#354955';
+      baselineInk.fillRect(x - (station.major ? 7 : 3), 16,
+        station.major ? 14 : 6, station.major ? 66 : 35);
+      if (station.major) {
+        baselineInk.fillStyle = '#f0dbb1';
+        baselineInk.font = 'bold 39px monospace';
+        baselineInk.fillText(String(station.station).padStart(2, '0'), x + 9, 104);
+      }
+    }
+    this.baselineScaleTexture.update();
+    const baselineScale = pbr(scene, 'p28-g9-baseline-engraved-satin-steel', 0xb9c8d0, 0.60, 0.48);
+    baselineScale.albedoTexture = this.baselineScaleTexture;
+    baselineScale.bumpTexture = this.datumNormalTexture;
+    baselineScale.backFaceCulling = false;
     // Recessed navigational inlays never compete with vector-wash or boss telegraphs.
     const routePrimary = pbr(scene, 'p27-c10-route-primary', 0x29233b, 0.16, 0.90, 0x655485, 0.026);
     const routeSecondary = pbr(scene, 'p27-c10-route-secondary', 0x192c32, 0.14, 0.94, 0x36626a, 0.014);
-    this.ownedMaterials = [violet, cyan, etched, indexed, graduation, fiducialBrass, calibrationInk, counterweightMetal, shearCeramic, referenceScreen, objectiveGold, routePrimary, routeSecondary];
+    this.ownedMaterials = [violet, cyan, etched, indexed, graduation, fiducialBrass, calibrationInk, counterweightMetal, shearCeramic, referenceScreen, objectiveGold, baselineScale, routePrimary, routeSecondary];
     this.materials = [...this.premiumSurfaces.materials.values(), ...this.ownedMaterials];
     this.routeMaterials = [routePrimary, routeSecondary];
     // Diffuse bounced fill lifts dark floor relief without replacing KTX2 channels.
@@ -490,14 +519,21 @@ export class BabylonParallaxArrayPresentation {
       const datum = box(scene, this.root, 'p28-g9-physical-reference-baseline-' + baseline,
         graphite, centerX, 0.10, centerZ, length, 0.18, 0.58);
       datum.rotation.y = rotationY;
-      for (let index = 1; index < 14; index++) {
-        const fraction = index / 14 - 0.5;
-        const localX = fraction * length;
-        const majorStation = index % 5 === 0;
+      const ruler = MeshBuilder.CreatePlane('p28-g9-baseline-physical-engraved-ruler-' + baseline,
+        { width: length, height: 0.56 }, scene);
+      ruler.parent = datum;
+      ruler.rotation.x = -Math.PI / 2;
+      ruler.position.y = 0.096;
+      ruler.material = baselineScale;
+      ruler.isPickable = false;
+      for (const station of parallaxBaselineStations()) {
+        const index = station.station;
+        const localX = (station.fraction - 0.5) * length;
+        const majorStation = station.major;
         const tick = box(scene, datum, 'p28-g9-physical-datum-graduation-' + baseline + '-' + index,
           majorStation ? calibrationInk : counterweightMetal,
-          localX, 0.20, 0, majorStation ? 0.48 : 0.22, 0.11,
-          majorStation ? 0.96 : 0.56);
+          localX, 0.12, 0.37, majorStation ? 0.34 : 0.16, 0.06,
+          majorStation ? 0.23 : 0.14);
         tick.isPickable = false;
       }
       // Paired shielded conductor bars make this a working interferometer
@@ -514,9 +550,9 @@ export class BabylonParallaxArrayPresentation {
         // Dark textured metal keeps the long physical baseline legible without
         // repeating pale fence rungs across the live combat sightline.
         box(scene, datum, 'p28-g9-baseline-insulated-cross-tie-' + baseline + '-' + foot,
-          counterweightMetal, (foot / 5 - 0.5) * length, 0.15, 0, 0.29, 0.12, 1.04);
+          counterweightMetal, (foot / 5 - 0.5) * length, -0.025, 0, 0.29, 0.12, 1.04);
         box(scene, datum, 'p28-g9-baseline-major-brass-station-' + baseline + '-' + foot,
-          calibrationInk, (foot / 5 - 0.5) * length, 0.24, 0, 0.16, 0.09, 0.98);
+          calibrationInk, (foot / 5 - 0.5) * length, 0.14, -0.37, 0.16, 0.09, 0.20);
       }
     });
 
@@ -1382,6 +1418,7 @@ export class BabylonParallaxArrayPresentation {
       }
       box(scene, root, 'p28-g9-objective-calibration-chevron-' + index,
         objectiveGold, 0, 4.68, 0.92, 0.72, 0.17, 0.20);
+      root.scaling.set(...PARALLAX_INSTRUMENT_ENVELOPES.pylon);
       this.pylonRigs.push({ id, root, rings, core, gauge, gaugeFace });
     });
 
@@ -1482,6 +1519,7 @@ export class BabylonParallaxArrayPresentation {
         box(scene, root, 'p28-g9-optical-gantry-datum-foot-' + index + '-' + sign,
           graduation, sign * 0.94, 0.23, 0.46, 0.38, 0.18, 0.22);
       }
+      root.scaling.set(...PARALLAX_INSTRUMENT_ENVELOPES.frame);
       this.frames.push(root);
     });
 
@@ -1659,6 +1697,7 @@ export class BabylonParallaxArrayPresentation {
         axle.material = graduation;
         axle.isPickable = false;
       }
+      root.scaling.set(...PARALLAX_INSTRUMENT_ENVELOPES.carriage);
       this.carriages.push(root);
     });
 
@@ -1889,6 +1928,7 @@ export class BabylonParallaxArrayPresentation {
       consoleLens.material = graduation;
       consoleLens.isPickable = false;
       root.metadata = { referenceNode: id };
+      root.scaling.set(...PARALLAX_INSTRUMENT_ENVELOPES.console);
       this.consoles.push(root);
     });
 
@@ -2330,6 +2370,7 @@ export class BabylonParallaxArrayPresentation {
     this.iblTexture.dispose();
     this.datumAlbedoTexture.dispose();
     this.datumNormalTexture.dispose();
+    this.baselineScaleTexture.dispose();
     this.calibrationDisplayMaterial.dispose();
     this.calibrationDisplayTexture.dispose();
     this.massScaleMaterial.dispose();

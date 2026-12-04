@@ -1436,3 +1436,32 @@
     letter-spacing: 0;
   }
 }
+
+/* Ice Mine: put the assisted target in the roof lane between survival and
+   objective panels, and let the lower tactical call wrap rather than hide
+   the location/attack identity. Keep actual touch hit regions unchanged. */
+@media (pointer: coarse) and (orientation: landscape) {
+  .game-root[data-location="ice-mine"] .target-readout {
+    position: fixed;
+    top: max(.45rem, env(safe-area-inset-top));
+    left: 50vw;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(26vw, 21rem);
+    z-index: 13;
+  }
+  .game-root[data-location="ice-mine"] .transient-alert-lane:not([data-presentation="deployment"]) {
+    left: 45%;
+    width: min(33vw, 30rem);
+    transform: translateX(-50%);
+  }
+  .game-root[data-location="ice-mine"] .transient-alert-lane.event .combat-alert b {
+    display: block;
+    -webkit-line-clamp: unset;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: break-word;
+    line-height: 1.18;
+  }
+}

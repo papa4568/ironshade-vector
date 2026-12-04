@@ -491,7 +491,7 @@ export class BabylonEnemyTelegraphs {
         // Keep the real orange source/target rings, reach and attack timing,
         // but prevent translucent salmon floor fill from washing out Ice
         // Mine operators and machinery on Android action/device frames.
-        ? clamp01(0.065 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.012)
+        ? clamp01(0.12 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.015)
         : visual.attackMaterial.alpha;
     // Keep bright, discrete origin/target rings and warning ticks, but not
     // continuous high-opacity salmon ribbons over moving actors and machinery.
@@ -579,6 +579,7 @@ export class BabylonEnemyTelegraphs {
       this.positionTargetCue(visual, targetX, targetY, profile.targetRadius, true);
     }
 
+    this.canvas.dataset.babylonEnemyTelegraphLastId = String(enemy.id);
     this.canvas.dataset.babylonEnemyTelegraphLast = [
       `${enemy.role}:${enemy.variant}`,
       profile.mode,

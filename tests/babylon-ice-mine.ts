@@ -9,7 +9,7 @@ import {
 import { getMapNavigationPlan } from '../src/game/mapNavigation';
 import { BABYLON_ROUTE_MARKING_WIDTHS } from '../src/game/babylonRouteMarkings';
 import { createDefaultCampaign, generateStandardContracts } from '../src/game/campaign';
-import { auditAuthoredVisualProvenance } from '../tools/p28g5-ice-provenance.mjs';
+import { auditAuthoredVisualProvenance, auditIceWarningCapture } from '../tools/p28g5-ice-provenance.mjs';
 import { auditBrightEdgeMargins } from '../tools/p28g5-bright-edge.mjs';
 
 function read(path: string) {
@@ -60,7 +60,7 @@ assert(renderer.includes("const iceContrast = this.canvas.dataset.babylonScenari
 const telegraphs = read('src/game/babylonEnemyTelegraphs.ts');
 const ice = read('src/game/babylonIceMinePresentation.ts');
 assert(telegraphs.includes("const iceWarning = this.canvas.dataset.babylonScenario === 'ice-mine'")
-  && telegraphs.includes("clamp01(0.065 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.012)")
+  && telegraphs.includes("clamp01(0.12 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.015)")
   && telegraphs.includes("parallaxWarning || iceWarning ? visual.laneMaterial")
   && telegraphs.includes("iceWarning ? 0.48 : 1"),
   'P28-G9 sibling proof must preserve Ice Mine danger rings without opaque salmon lane slabs');
@@ -272,6 +272,18 @@ assert(auditBrightEdgeMargins(marginFrame(0)).valid, 'Dark full-bleed gameplay m
 assert(!auditBrightEdgeMargins(marginFrame(16)).valid, 'P28-G5 must reject a white left Android letterbox.');
 assert(!auditBrightEdgeMargins(marginFrame(16, true)).valid, 'P28-G5 must reject a white right Android letterbox.');
 
+// An idle or unrelated attack must not attest an actual warning frame.
+const activeIceWarning = { active: 1, id: '17', last: 'elite:standard|elite-bracket|range:690|remaining:0.61' };
+const laterIceWarning = { ...activeIceWarning, last: activeIceWarning.last.replace('0.61', '0.32') };
+assert(auditIceWarningCapture(activeIceWarning, laterIceWarning));
+for (const bad of [
+  { ...laterIceWarning, active: 0 }, { ...laterIceWarning, id: '18' },
+  { ...laterIceWarning, last: laterIceWarning.last.replace('0.32', '0.00') },
+  { ...laterIceWarning, last: laterIceWarning.last.replace('0.32', '0.80') },
+  { ...laterIceWarning, last: laterIceWarning.last.replace('elite-bracket', 'rifle-line') },
+  { ...laterIceWarning, last: 'invalid' },
+]) assert(!auditIceWarningCapture(activeIceWarning, bad));
+assert(!auditIceWarningCapture({ ...activeIceWarning, last: activeIceWarning.last.replace('0.61', '0.20') }, laterIceWarning));
 // Exact-APK normal/action proof must exercise genuine Ice Mine cycle-three
 // deployment and reject missing textures, fallback slots and pale route bands.
 const capture = read('tools/android-p28g5-ice-capture.mjs');
@@ -290,6 +302,8 @@ assert(
     && capture.includes("Number(d.babylonRouteMarkingMaxWidth) <= 0.20")
     && capture.includes("actionInput: 'manual-aim+live-touch-fire'")
     && capture.includes('shotsAfter > shotsBefore')
+    && capture.includes('auditIceWarningCapture(beforeWarning, afterWarning)')
+    && verifier.includes('auditIceWarningCapture(state.warningBefore, state.warningAfter)')
     && capture.includes("Input.dispatchTouchEvent")
     && shell.includes('android-p28g5-ice-mine-normal.png')
     && shell.includes('if [[ ! -s android-p28g5-ice-mine-device.png ]]; then')
