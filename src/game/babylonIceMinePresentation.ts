@@ -249,8 +249,8 @@ export class BabylonIceMinePresentation {
     ice.clearCoat.roughness = 0.15;
     ice.subSurface.isTranslucencyEnabled = true;
     ice.subSurface.translucencyIntensity = 0.20;
-    const routePrimary = material(scene, 'p27-c5-ice-route-primary-material', 0x244551, 0.58, 0.48, 0x8fdcf0, 0.18);
-    const routeSecondary = material(scene, 'p27-c5-ice-route-secondary-material', 0x1b2930, 0.64, 0.54, 0x608f9f, 0.07);
+    const routePrimary = material(scene, 'p27-c5-ice-route-primary-material', 0x19343d, 0.58, 0.48, 0x8fdcf0, 0.055);
+    const routeSecondary = material(scene, 'p27-c5-ice-route-secondary-material', 0x132128, 0.64, 0.54, 0x608f9f, 0.025);
     this.ownedMaterials = [frost, ice, routePrimary, routeSecondary];
     this.materials = [...this.premiumSurfaces.materials.values(), ...this.ownedMaterials];
     this.routeMaterials = [routePrimary, routeSecondary];
@@ -849,8 +849,8 @@ export class BabylonIceMinePresentation {
     });
 
     const routePulse = 0.86 + Math.sin(state.time * 3.8) * 0.14;
-    this.routeMaterials[0].emissiveColor = colorFromHex(0x8fdcf0).scale(0.18 * routePulse);
-    this.routeMaterials[1].emissiveColor = colorFromHex(0x608f9f).scale(0.07 * routePulse);
+    this.routeMaterials[0].emissiveColor = colorFromHex(0x8fdcf0).scale(0.055 * routePulse);
+    this.routeMaterials[1].emissiveColor = colorFromHex(0x608f9f).scale(0.025 * routePulse);
 
     this.scene.environmentTexture = this.iblReady ? this.iblTexture : null;
     this.scene.environmentIntensity = this.iblReady

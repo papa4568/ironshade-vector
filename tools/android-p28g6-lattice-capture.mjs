@@ -3,6 +3,7 @@
 import { writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { captureAcceptedG6Frame } from './p28g6-android-frame.mjs';
+import { captureLiveEnemyWarning } from './live-enemy-warning-capture.mjs';
 
 const endpoint = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9222';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -298,16 +299,26 @@ try {
       }
       if (shotsAfter > shotsBefore) {
         await waitFor(ready, 'live-fire Annex authored scene', 20_000);
-        actionBytes = await capture('android-p28g6-lattice-annex-action.png');
       }
     } finally {
       await touch('touchEnd', 310 + attempt, combatInput.fireX, combatInput.fireY);
     }
     if (shotsAfter <= shotsBefore) await sleep(400);
   }
-  if (shotsAfter <= shotsBefore || actionBytes < 20_000) {
+  if (shotsAfter <= shotsBefore) {
     throw new Error('P28-G6 combat screenshot requires real shots after touch FIRE, got ' + shotsBefore + '->' + shotsAfter);
   }
+  // Capture a native PNG between samples of the same actual on-screen attack.
+  const warningSnapshot = `(() => {
+    const raw = document.querySelector('canvas')?.dataset.babylonVisibleWarningSample;
+    return raw ? JSON.parse(raw) : [];
+  })()`;
+  const warningEvidence = await captureLiveEnemyWarning({
+    path: 'android-p28g6-lattice-annex-action.png',
+    label: 'P28G6', readSample: () => evaluate(warningSnapshot), recoverFrame: capture,
+  });
+  const { warningBefore, warningAfter } = warningEvidence;
+  actionBytes = warningEvidence.actionBytes;
   const result = await evaluate(`(() => {
     const canvas = document.querySelector('canvas');
     const d = canvas?.dataset ?? {};
@@ -343,7 +354,7 @@ try {
     normalScreenshot: 'android-p28g6-lattice-annex-normal.png',
     actionScreenshot: 'android-p28g6-lattice-annex-action.png',
     screenshotsBytes: [normalBytes, actionBytes], beforePosition: before,
-    actionInput: 'manual-aim+live-touch-fire', shotsBefore, shotsAfter,
+    actionInput: 'manual-aim+live-touch-fire', shotsBefore, shotsAfter, warningBefore, warningAfter, warningCapture: warningEvidence,
     beforeAssetIds: beforeVisual.assetIds, beforeArtState: beforeVisual.artState,
     beforePremium: beforeVisual.premium, beforeIbl: beforeVisual.ibl, ...result,
   }, null, 2) + '\n');

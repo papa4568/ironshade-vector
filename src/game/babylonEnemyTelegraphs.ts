@@ -1,5 +1,6 @@
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -49,6 +50,7 @@ type TelegraphVisual = {
   phaseInner: Mesh;
   phaseSpokes: Mesh[];
   annexAttackTicks: Mesh[];
+  windupGlyph?: Mesh[];
   attackMaterial: StandardMaterial;
   laneMaterial: StandardMaterial;
   phaseMaterial: StandardMaterial;
@@ -184,6 +186,7 @@ export class BabylonEnemyTelegraphs {
     const activeModes = new Set<BabylonEnemyTelegraphMode>();
     const activeRoles = new Set<Enemy['role']>();
     let activeTelegraphs = 0;
+    const visibleWarnings: { active: number; id: string; last: string; remaining: number }[] = [];
     let bossPatternCue = 'idle';
     let bossPhaseCue = 'idle';
     let transitionStrength = 0;
@@ -212,6 +215,22 @@ export class BabylonEnemyTelegraphs {
       const profile = babylonEnemyTelegraphProfile(enemy);
       this.syncAttackVisual(visual, enemy, state, profile);
       activeTelegraphs += 1;
+      // Use the actual enabled warning mesh and camera projection, not the
+      // last enemy in the simulation pool, to select a capture candidate.
+      if (visual.windupGlyph?.[0]?.isEnabled() && this.scene.activeCamera) {
+        const glyph = visual.windupGlyph[0];
+        const engine = this.scene.getEngine();
+        const viewport = this.scene.activeCamera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
+        glyph.computeWorldMatrix(true);
+        const screen = Vector3.Project(glyph.getAbsolutePosition(), Matrix.Identity(),
+          this.scene.getTransformMatrix(), viewport);
+        const x = (screen.x - viewport.x) / viewport.width;
+        const y = (screen.y - viewport.y) / viewport.height;
+        if (screen.z >= 0 && screen.z <= 1 && x >= 0.12 && x <= 0.88 && y >= 0.14 && y <= 0.82) {
+          visibleWarnings.push({ active: 1, id: String(enemy.id),
+            last: this.canvas.dataset.babylonEnemyTelegraphLast ?? '', remaining: enemy.telegraph });
+        }
+      }
       activeModes.add(profile.mode);
       activeRoles.add(enemy.role);
       if (enemy.role === 'boss') bossPatternCue = `${enemy.bossPattern}:${profile.mode}`;
@@ -225,6 +244,7 @@ export class BabylonEnemyTelegraphs {
     }
 
     this.canvas.dataset.babylonEnemyTelegraphActive = String(activeTelegraphs);
+    this.canvas.dataset.babylonVisibleWarningSample = visibleWarnings.length ? JSON.stringify(visibleWarnings) : '';
     this.canvas.dataset.babylonEnemyTelegraphModes = [...activeModes].sort().join(',');
     this.canvas.dataset.babylonEnemyTelegraphRoles = [...activeRoles].sort().join(',');
     this.canvas.dataset.babylonEnemyTelegraphEffectsMode = effectsMode;
@@ -249,6 +269,7 @@ export class BabylonEnemyTelegraphs {
     this.canvas.dataset.babylonBossPatternCue = 'idle';
     this.canvas.dataset.babylonBossPhaseCue = 'idle';
     this.canvas.dataset.babylonBossPhaseTransition = '0.00';
+    this.canvas.dataset.babylonVisibleWarningSample = '';
     this.canvas.dataset.babylonEnemyTelegraphRelease = reason;
   }
 
@@ -258,6 +279,7 @@ export class BabylonEnemyTelegraphs {
     for (const visual of this.visuals.values()) this.disposeVisual(visual);
     this.visuals.clear();
     this.bossPhaseTracking.clear();
+    this.canvas.dataset.babylonVisibleWarningSample = '';
     this.canvas.dataset.babylonEnemyTelegraphs = 'disposed';
   }
 
@@ -445,6 +467,7 @@ export class BabylonEnemyTelegraphs {
     visual.sideB.setEnabled(false);
     visual.pulseRing.setEnabled(false);
     for (const tick of visual.annexAttackTicks) tick.setEnabled(false);
+    for (const part of visual.windupGlyph ?? []) part.setEnabled(false);
     visual.targetRing.setEnabled(false);
     visual.targetCrossA.setEnabled(false);
     visual.targetCrossB.setEnabled(false);
@@ -461,37 +484,57 @@ export class BabylonEnemyTelegraphs {
     profile: BabylonEnemyTelegraphProfile,
   ) {
     const signal = colorFromHex(profile.color);
-    visual.attackMaterial.diffuseColor = signal.scale(0.18);
-    visual.attackMaterial.emissiveColor = signal;
     const momentumWarning = this.canvas.dataset.babylonScenario === 'momentum-exchange';
+    // Lattice Annex retains the full warning endpoint, source ring and attack
+    // ticks. Only the semi-transparent *fill* of its long rifle lanes is
+    // reduced so the actual figures beneath the amber attack path remain
+    // recognizable at phone gameplay zoom.
+    const annexWarning = this.canvas.dataset.babylonScenario === 'lattice-annex';
     const cryoWarning = this.canvas.dataset.babylonScenario === 'cryo-reserve';
-    visual.attackMaterial.alpha = clamp01((momentumWarning ? 0.46 : cryoWarning ? 0.60 : 0.66)
-      + Math.sin(state.time * 10 + enemy.id * 0.73) * (momentumWarning ? 0.055 : 0.1));
-    visual.laneMaterial.diffuseColor = signal.scale(0.18);
-    visual.laneMaterial.emissiveColor = signal.scale(cryoWarning ? 0.68 : 1);
-    visual.laneMaterial.alpha = momentumWarning
+    const parallaxWarning = this.canvas.dataset.babylonScenario === 'parallax-array';
+    const iceWarning = this.canvas.dataset.babylonScenario === 'ice-mine';
+    const readableWindup = iceWarning || annexWarning;
+    const warningSignal = readableWindup ? colorFromHex(0xffae43) : signal;
+    visual.attackMaterial.diffuseColor = warningSignal.scale(0.18);
+    visual.attackMaterial.emissiveColor = warningSignal;
+    visual.attackMaterial.alpha = clamp01((momentumWarning ? 0.46 : parallaxWarning ? 0.36 : cryoWarning ? 0.60 : 0.66)
+      + Math.sin(state.time * 10 + enemy.id * 0.73) * (momentumWarning || parallaxWarning ? 0.055 : 0.1));
+    // Ice Mine needs a readable perimeter over the crosshatched deck and
+    // partially occluding enemy feet. Keep its separately translucent lane.
+    if (readableWindup) {
+      visual.attackMaterial.alpha = clamp01(0.90 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.06);
+    }
+    visual.laneMaterial.diffuseColor = warningSignal.scale(0.18);
+    visual.laneMaterial.emissiveColor = warningSignal.scale(cryoWarning || parallaxWarning ? 0.72 : 1);
+    visual.laneMaterial.alpha = annexWarning
+      ? clamp01(0.17 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.025)
+      : momentumWarning
       ? clamp01(0.09 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.020)
-      : cryoWarning
-        ? clamp01(0.14 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.025)
-        : this.canvas.dataset.babylonScenario === 'ice-mine'
-        ? clamp01(0.32 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.06)
+      : cryoWarning || parallaxWarning
+        ? clamp01((parallaxWarning ? 0.12 : 0.14) + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.025)
+        : iceWarning
+        // Keep the real orange source/target rings, reach and attack timing,
+        // but prevent translucent salmon floor fill from washing out Ice
+        // Mine operators and machinery on Android action/device frames.
+        ? clamp01(0.12 + Math.sin(state.time * 10 + enemy.id * 0.73) * 0.015)
         : visual.attackMaterial.alpha;
     // Keep bright, discrete origin/target rings and warning ticks, but not
     // continuous high-opacity salmon ribbons over moving actors and machinery.
-    visual.sideA.material = momentumWarning || cryoWarning ? visual.laneMaterial : visual.attackMaterial;
-    visual.sideB.material = momentumWarning || cryoWarning ? visual.laneMaterial : visual.attackMaterial;
+    visual.sideA.material = annexWarning || momentumWarning || cryoWarning || parallaxWarning || iceWarning ? visual.laneMaterial : visual.attackMaterial;
+    visual.sideB.material = annexWarning || momentumWarning || cryoWarning || parallaxWarning || iceWarning ? visual.laneMaterial : visual.attackMaterial;
 
     const originX = scaled(enemy.x);
     const originZ = scaled(enemy.y);
     visual.root.position.set(originX, FLOOR_Y, originZ);
     visual.root.setEnabled(true);
     visual.sourceRing.setEnabled(true);
-    const sourceDiameter = enemy.role === 'boss' ? 2.3 : enemy.role === 'elite' ? 1.55 : 1.15;
+    const sourceDiameter = (enemy.role === 'boss' ? 2.3 : enemy.role === 'elite' ? 1.55 : 1.15) * (iceWarning ? 1.30 : 1);
+    visual.sourceRing.position.y = iceWarning ? 0.09 : 0;
     visual.sourceRing.scaling.set(sourceDiameter, sourceDiameter, sourceDiameter);
-    const annexWarning = this.canvas.dataset.babylonScenario === 'lattice-annex';
     for (const tick of visual.annexAttackTicks) {
-      tick.setEnabled(annexWarning || momentumWarning || cryoWarning);
-      tick.scaling.setAll(annexWarning || momentumWarning || cryoWarning ? 1 + 0.18 * Math.sin(state.time * 10) : 1);
+      tick.setEnabled(annexWarning || momentumWarning || cryoWarning || parallaxWarning || iceWarning);
+      tick.position.y = iceWarning ? 0.11 : 0.022;
+      tick.scaling.setAll(annexWarning || momentumWarning || cryoWarning || parallaxWarning || iceWarning ? 1 + 0.18 * Math.sin(state.time * 10) : 1);
     }
 
     let direction = normalizedDirection(enemy.telegraphAim.x, enemy.telegraphAim.y);
@@ -507,11 +550,32 @@ export class BabylonEnemyTelegraphs {
       this.canvas.dataset.babylonBossGroundLock = `${targetX.toFixed(1)},${targetY.toFixed(1)}`;
     }
 
+    // A small open chevron above the wind-up source remains identifiable
+    // when the ground ring is partly behind an armored actor or prop.
+    // No filled marker, overlay depth bypass, idle signal or extra hitbox.
+    if (readableWindup) {
+      if (!visual.windupGlyph) {
+        visual.windupGlyph = [-1, 1].map((side, index) => {
+          const part = MeshBuilder.CreateBox('p28-g5-g6-live-windup-chevron-' + enemy.id + '-' + index,
+            { width: 0.54, height: 0.09, depth: 0.13 }, this.scene);
+          part.parent = visual.root;
+          part.material = visual.attackMaterial;
+          part.isPickable = false;
+          part.position.set(-0.08, 2.82, side * 0.19);
+          part.rotation.y = side * Math.PI / 4;
+          return part;
+        });
+      }
+      for (const part of visual.windupGlyph) {
+        part.position.y = enemy.role === 'boss' ? 3.7 : enemy.role === 'elite' ? 3.15 : 2.82;
+        part.setEnabled(true);
+      }
+    }
     visual.root.rotation.y = Math.atan2(-direction.y, direction.x);
     const laneLength = Math.max(0.08, scaled(laneRange));
     // Preserve the full warning reach, source/target rings and orange attack
     // ticks, but stop a wide opaque Cryo laser slab hiding actors and tanks.
-    const laneWidth = Math.max(0.08, scaled(profile.width)) * (cryoWarning ? 0.68 : 1);
+    const laneWidth = Math.max(0.08, scaled(profile.width)) * (annexWarning ? 0.64 : cryoWarning ? 0.68 : parallaxWarning ? 0.74 : iceWarning ? 0.48 : 1);
     const setLane = (mesh: Mesh, widthScale = 1) => {
       mesh.position.x = laneLength / 2;
       mesh.scaling.set(laneLength, 1, laneWidth * widthScale);
@@ -561,6 +625,7 @@ export class BabylonEnemyTelegraphs {
       this.positionTargetCue(visual, targetX, targetY, profile.targetRadius, true);
     }
 
+    this.canvas.dataset.babylonEnemyTelegraphLastId = String(enemy.id);
     this.canvas.dataset.babylonEnemyTelegraphLast = [
       `${enemy.role}:${enemy.variant}`,
       profile.mode,
@@ -608,7 +673,7 @@ export class BabylonEnemyTelegraphs {
     visual.phaseMaterial.diffuseColor = phaseSignal.scale(0.16);
     visual.phaseMaterial.emissiveColor = phaseSignal;
     visual.phaseMaterial.alpha = clamp01(
-      0.42
+      (this.canvas.dataset.babylonScenario === 'parallax-array' ? 0.27 : 0.42)
       + (phaseTwo ? 0.1 : 0)
       + lifecycle.phaseTransition * 0.24
       + Math.sin(state.time * (phaseTwo ? 5.8 : 3.2) + enemy.patternIndex) * 0.06,
