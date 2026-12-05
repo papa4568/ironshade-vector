@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { ParallaxActorFill } from '../src/game/parallaxActorFill';
 import { BabylonRefineryWorldPresentation } from '../src/game/babylonWorldPresentation';
 import { PARALLAX_INSTRUMENT_ENVELOPES, parallaxBaselineStations } from '../src/game/parallaxMetrologyLayout';
 import { selectParallaxAuthoredShears } from '../src/game/parallaxShearCoverage';
@@ -118,7 +121,7 @@ assert.ok(presentation.includes('graphite, 1.26, 0.52, -1.60, 2.54, 0.12, 0.68')
   && presentation.includes('{ diameter: 1.38, thickness: 0.12, tessellation: 4 }')
   && presentation.includes('{ diameter: 1.28, height: 0.18, tessellation: 4 }')
   && presentation.includes('alignSignal.position.set(1.70, 5.75, -1.56);')
-  && presentation.includes('fiducialBrass, 0, 0.055, side * 0.36'),
+  && presentation.includes('machinedConductor, 0, 0.055, side * 0.36'),
   'deck-bound metrology scales and subdued reference conductors must keep combat visible');
 
 // A source-bound Android screenshot must distinguish three numbered alignment
@@ -166,7 +169,7 @@ assert.ok(presentation.includes("p28-g9-baseline-insulated-cross-tie-")
   && presentation.includes("p28-g9-baseline-major-brass-station-")
   && presentation.includes("majorStation ? 0.23 : 0.14")
   && presentation.includes("majorStation ? calibrationInk : counterweightMetal")
-  && presentation.includes("fiducialBrass, 0, 0.055, side * 0.36, length - 0.34, 0.11, 0.12")
+  && presentation.includes("machinedConductor, 0, 0.055, side * 0.36, length - 0.34, 0.11, 0.12")
   && presentation.includes("calibrationInk.bumpTexture = this.datumNormalTexture;"),
   'calibrated conductors must have countable brass rulings and textured relief');
 assert.ok(presentation.includes("new DynamicTexture('p28-g9-carriage-machined-travel-scale-atlas'")
@@ -464,7 +467,7 @@ assert.ok(presentation.includes('p28-g9-pylon-machined-faceted-micrometer-')
   && presentation.includes('p28-g9-pylon-top-ruled-analog-bed-')
   && presentation.includes('p28-g9-pylon-top-readable-analog-notch-')
   && presentation.includes('micrometerDrum.material = counterweightMetal;')
-  && presentation.includes('conductor.material = calibrationInk;')
+  && presentation.includes('conductor.material = machinedConductor;')
   && presentation.includes('station < 12')
   && presentation.includes('step < 5'),
   'physical KTX2-bound metrology details must remain visible at gameplay scale');
@@ -951,3 +954,59 @@ assert.ok(!presentation.includes('verticalRuler.position.set(3.8')
 
 console.log('BABYLON_PARALLAX_ARRAY_PASS identity=baseline-pylons|metrology-composite|reference-violet|inertial-reference routes='
   + navigation.routes.length + ' landmarks=' + navigation.landmarks.map(item => item.label).join('|') + ' shear=8s>19s references=3');
+
+
+// Exercise the actual Babylon light inclusion lifecycle, including instanced
+// authored meshes, route release, replacement membership and unrelated deck.
+{
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const operator = new TransformNode('actor-fill-operator', scene);
+  const enemy = new TransformNode('actor-fill-enemy', scene);
+  const body = MeshBuilder.CreateBox('actor-fill-body', {}, scene);
+  body.parent = operator;
+  const source = MeshBuilder.CreateBox('actor-fill-enemy-source', {}, scene);
+  const instance = source.createInstance('actor-fill-enemy-instance');
+  instance.parent = enemy;
+  const deck = MeshBuilder.CreateBox('actor-fill-unrelated-deck', {}, scene);
+  const fill = new ParallaxActorFill(scene);
+  const light = scene.getLightByName('p28-g9-actor-neutral-work-fill')!;
+  try {
+    assert.equal(light.isEnabled(), false);
+    fill.sync([operator, enemy], 1);
+    assert.equal(light.isEnabled(), true);
+    assert.ok(light.canAffectMesh(body) && light.canAffectMesh(instance) && light.canAffectMesh(source));
+    assert.equal(light.canAffectMesh(deck), false);
+    const bound = light.includedOnlyMeshes;
+    fill.sync([operator, enemy], 1);
+    assert.equal(light.includedOnlyMeshes, bound, 'Stable actors must not dirty the light membership every frame');
+    enemy.setEnabled(false);
+    fill.sync([operator, enemy], 0.54);
+    assert.equal(light.intensity, 1.20);
+    assert.ok(light.canAffectMesh(body));
+    assert.equal(light.canAffectMesh(instance), false);
+    fill.release();
+    assert.equal(light.isEnabled(), false);
+    assert.equal(light.includedOnlyMeshes.length, 0);
+    fill.sync([operator], 1);
+    assert.equal(light.isEnabled(), true);
+    assert.equal(light.canAffectMesh(deck), false);
+    fill.sync([], 1);
+    assert.equal(light.isEnabled(), false);
+  } finally {
+    fill.dispose();
+    assert.equal(scene.getLightByName('p28-g9-actor-neutral-work-fill'), null);
+    scene.dispose();
+    engine.dispose();
+  }
+}
+assert.ok(babylon.includes('this.parallaxArrayPresentation.syncActorFill([this.playerRoot,')
+  && babylon.includes('...this.enemyVisuals.values()].map(visual => visual.root)')
+  && presentation.includes('this.actorFill.release();')
+  && presentation.includes('this.actorFill.dispose();'),
+  'Actual actor mounts, not fallback-only material colors, must receive and release the route-local fill');
+assert.ok(presentation.includes('baselineScale.emissiveTexture = this.baselineScaleTexture;')
+  && presentation.includes('baselineScale.emissiveColor = Color3.White().scale(0.24);')
+  && presentation.includes("baselineInk.font = 'bold 66px monospace';")
+  && presentation.includes('machinedConductor.bumpTexture = this.datumNormalTexture;'),
+  'Physical scale contrast must retain the actual engraved atlas, relief and separate alloy conductors');

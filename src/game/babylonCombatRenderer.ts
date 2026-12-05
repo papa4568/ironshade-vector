@@ -908,6 +908,8 @@ export class BabylonCombatRenderer implements CombatGraphicsBackend {
       // object's release/dispose remain safe before first entry.
       this.parallaxArrayPresentation ??= new BabylonParallaxArrayPresentation(this.scene, this.canvas, false);
       this.parallaxArrayPresentation.sync(state, budget, mission.conditions.includes('low-visibility'));
+      this.parallaxArrayPresentation.syncActorFill([this.playerRoot,
+        ...[...this.enemyVisuals.values()].map(visual => visual.root)], budget.detailScale);
     }
     if (mission.megastructure === 'generation-ship') {
       this.k91CapstonePresentation.release('scenario-switch');

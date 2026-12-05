@@ -13,6 +13,7 @@ import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { getMapNavigationPlan } from './mapNavigation';
+import { ParallaxActorFill } from './parallaxActorFill';
 import { PARALLAX_INSTRUMENT_ENVELOPES, parallaxBaselineStations } from './parallaxMetrologyLayout';
 import { PARALLAX_SHEAR_RIG_CAPACITY, parallaxShearRigLimit, selectParallaxAuthoredShears } from './parallaxShearCoverage';
 import { createBabylonPremiumPbrSurfaceLibrary, type BabylonPremiumPbrSurfaceLibrary } from './babylonPremiumPbrSurfaceLibrary';
@@ -181,6 +182,7 @@ export class BabylonParallaxArrayPresentation {
   private readonly rimLight: DirectionalLight;
   private readonly emergencyLight: PointLight;
   private readonly readabilityLight: PointLight;
+  private readonly actorFill: ParallaxActorFill;
   private readonly practicalLights: readonly [PointLight, PointLight];
   private readonly meshCount: number;
   private released = true;
@@ -215,6 +217,7 @@ export class BabylonParallaxArrayPresentation {
     const graduation = pbr(scene, 'p28-g9-machined-brass-datum', 0x856747, 0.35, 0.76);
     const fiducialBrass = pbr(scene, 'p28-g9-bold-graduated-brass', 0x816a50, 0.54, 0.78, 0x8f7654, 0.025);
     const calibrationInk = pbr(scene, 'p28-g9-contrasting-machined-scale-graduations', 0x80664d, 0.68, 0.53, 0x8c754e, 0.045);
+    const machinedConductor = pbr(scene, 'p28-g9-satin-survey-conductor-alloy', 0xa68059, 0.52, 0.44, 0x8f6a40, 0.045);
     const counterweightMetal = pbr(scene, 'p28-g9-moving-inertial-counterweight', 0x344c59, 0.72, 0.58, 0x1b3641, 0.035);
     const shearCeramic = pbr(scene, 'p28-g9-insulated-violet-shear-ceramic', 0x2e2646, 0.08, 0.62, 0x7350ae, 0.15);
     const referenceScreen = pbr(scene, 'p28-g9-calibration-console-screen', 0x163849, 0.18, 0.48, 0x72d1c7, 0.28);
@@ -288,7 +291,7 @@ export class BabylonParallaxArrayPresentation {
     displayInk.lineWidth = 9;
     displayInk.strokeRect(8, 8, 496, 240);
     displayInk.fillStyle = '#e2d3a5';
-    displayInk.font = 'bold 65px monospace';
+    displayInk.font = 'bold 75px monospace';
     displayInk.fillText('DATUM', 34, 79);
     displayInk.fillStyle = '#61b8c6';
     displayInk.fillRect(34, 96, 445, 7);
@@ -297,9 +300,9 @@ export class BabylonParallaxArrayPresentation {
       const x = 39 + station * 35;
       displayInk.fillStyle = major ? '#e1c48d' : '#8cb9bb';
       displayInk.fillRect(x, 116, major ? 10 : 6, major ? 66 : 37);
-      if (major) {
-        displayInk.font = 'bold 28px monospace';
-        displayInk.fillText(String(station).padStart(2, '0'), x - 8, 217);
+      if (station % 6 === 0) {
+        displayInk.font = 'bold 50px monospace';
+        displayInk.fillText(String(station).padStart(2, '0'), Math.min(x - 15, 440), 235, 60);
       }
     }
     displayInk.fillStyle = '#ff9a38';
@@ -313,7 +316,7 @@ export class BabylonParallaxArrayPresentation {
     this.calibrationDisplayMaterial = new StandardMaterial('p28-g9-actual-engraved-metrology-display', scene);
     this.calibrationDisplayMaterial.diffuseTexture = this.calibrationDisplayTexture;
     this.calibrationDisplayMaterial.emissiveTexture = this.calibrationDisplayTexture;
-    this.calibrationDisplayMaterial.emissiveColor = Color3.White().scale(0.56);
+    this.calibrationDisplayMaterial.emissiveColor = Color3.White().scale(0.72);
     this.calibrationDisplayMaterial.specularColor = Color3.Black();
     this.calibrationDisplayMaterial.disableLighting = true;
     this.calibrationDisplayMaterial.backFaceCulling = false;
@@ -328,7 +331,7 @@ export class BabylonParallaxArrayPresentation {
     massInk.strokeStyle = '#7295a3';
     massInk.lineWidth = 6;
     massInk.strokeRect(6, 6, 372, 116);
-    massInk.font = 'bold 42px monospace';
+    massInk.font = 'bold 54px monospace';
     massInk.fillStyle = '#c0cbd0';
     massInk.fillText('MASS', 19, 47);
     for (let station = 0; station < 7; station++) {
@@ -336,7 +339,7 @@ export class BabylonParallaxArrayPresentation {
       massInk.fillStyle = major ? '#d5ac68' : '#66aab9';
       massInk.fillRect(30 + station * 52, 55, major ? 9 : 5, major ? 42 : 24);
       if (major) {
-        massInk.font = 'bold 21px monospace';
+        massInk.font = 'bold 32px monospace';
         massInk.fillText(String(station * 5).padStart(2, '0'), 17 + station * 52, 119);
       }
     }
@@ -344,7 +347,7 @@ export class BabylonParallaxArrayPresentation {
     this.massScaleMaterial = new StandardMaterial('p28-g9-carriage-etched-physical-travel-glass', scene);
     this.massScaleMaterial.diffuseTexture = this.massScaleTexture;
     this.massScaleMaterial.emissiveTexture = this.massScaleTexture;
-    this.massScaleMaterial.emissiveColor = Color3.White().scale(0.38);
+    this.massScaleMaterial.emissiveColor = Color3.White().scale(0.65);
     this.massScaleMaterial.specularColor = Color3.Black();
     this.massScaleMaterial.disableLighting = true;
     this.massScaleMaterial.backFaceCulling = false;
@@ -364,7 +367,7 @@ export class BabylonParallaxArrayPresentation {
       vernierInk.fillStyle = major ? '#f0d8a8' : '#8cc4cb';
       vernierInk.fillRect(112, y, major ? 107 : 61, major ? 9 : 5);
       if (major) {
-        vernierInk.font = 'bold 34px monospace';
+        vernierInk.font = 'bold 54px monospace';
         vernierInk.fillText(String(station).padStart(2, '0'), 19, y + 11);
       }
     }
@@ -372,7 +375,7 @@ export class BabylonParallaxArrayPresentation {
     this.pylonVernierMaterial = new StandardMaterial('p28-g9-vertical-vernier-instrument-glass', scene);
     this.pylonVernierMaterial.diffuseTexture = this.pylonVernierTexture;
     this.pylonVernierMaterial.emissiveTexture = this.pylonVernierTexture;
-    this.pylonVernierMaterial.emissiveColor = Color3.White().scale(0.52);
+    this.pylonVernierMaterial.emissiveColor = Color3.White().scale(0.68);
     this.pylonVernierMaterial.specularColor = Color3.Black();
     this.pylonVernierMaterial.disableLighting = true;
     this.pylonVernierMaterial.backFaceCulling = false;
@@ -389,13 +392,14 @@ export class BabylonParallaxArrayPresentation {
     // the separate machined conductor/scale material real albedo relief
     // as well; narrow brass tick marks keep their contrasting finish.
     calibrationInk.albedoTexture = this.datumAlbedoTexture;
+    machinedConductor.bumpTexture = this.datumNormalTexture;
     // The uninterrupted top of the physical reference beam carries a ruled
     // instrument-metal surface. Marked stations correspond to the raised
     // registration tabs, not to a route guide, hazard or HUD element.
     this.baselineScaleTexture = new DynamicTexture('p28-g9-baseline-engraved-scale-atlas',
       { width: 1024, height: 128 }, scene, false);
     const baselineInk = this.baselineScaleTexture.getContext();
-    baselineInk.fillStyle = '#768994';
+    baselineInk.fillStyle = '#a8b8bd';
     baselineInk.fillRect(0, 0, 1024, 128);
     baselineInk.fillStyle = '#243943';
     baselineInk.fillRect(0, 8, 1024, 5);
@@ -403,23 +407,27 @@ export class BabylonParallaxArrayPresentation {
     for (const station of parallaxBaselineStations()) {
       const x = Math.round(station.fraction * 1024);
       baselineInk.fillStyle = station.major ? '#15252d' : '#354955';
-      baselineInk.fillRect(x - (station.major ? 7 : 3), 16,
-        station.major ? 14 : 6, station.major ? 66 : 35);
+      baselineInk.fillRect(x - (station.major ? 9 : 4), 16,
+        station.major ? 18 : 8, station.major ? 96 : 43);
       if (station.major) {
-        baselineInk.fillStyle = '#f0dbb1';
-        baselineInk.font = 'bold 39px monospace';
-        baselineInk.fillText(String(station.station).padStart(2, '0'), x + 9, 104);
+        baselineInk.fillStyle = '#14252b';
+        baselineInk.font = 'bold 66px monospace';
+        baselineInk.fillText(String(station.station).padStart(2, '0'), x + 12, 103, 58);
       }
     }
     this.baselineScaleTexture.update();
-    const baselineScale = pbr(scene, 'p28-g9-baseline-engraved-satin-steel', 0xb9c8d0, 0.60, 0.48);
+    const baselineScale = pbr(scene, 'p28-g9-baseline-engraved-satin-steel', 0xe2e8e8, 0.34, 0.52);
     baselineScale.albedoTexture = this.baselineScaleTexture;
+    // Bounded instrument-face lift preserves dark engraved marks in the
+    // same atlas; no solid emissive strip or hazard-colored navigation.
+    baselineScale.emissiveTexture = this.baselineScaleTexture;
+    baselineScale.emissiveColor = Color3.White().scale(0.24);
     baselineScale.bumpTexture = this.datumNormalTexture;
     baselineScale.backFaceCulling = false;
     // Recessed navigational inlays never compete with vector-wash or boss telegraphs.
     const routePrimary = pbr(scene, 'p27-c10-route-primary', 0x29233b, 0.16, 0.90, 0x655485, 0.026);
     const routeSecondary = pbr(scene, 'p27-c10-route-secondary', 0x192c32, 0.14, 0.94, 0x36626a, 0.014);
-    this.ownedMaterials = [violet, cyan, etched, indexed, graduation, fiducialBrass, calibrationInk, counterweightMetal, shearCeramic, referenceScreen, objectiveGold, baselineScale, routePrimary, routeSecondary];
+    this.ownedMaterials = [violet, cyan, etched, indexed, graduation, fiducialBrass, calibrationInk, counterweightMetal, shearCeramic, referenceScreen, objectiveGold, baselineScale, machinedConductor, routePrimary, routeSecondary];
     this.materials = [...this.premiumSurfaces.materials.values(), ...this.ownedMaterials];
     this.routeMaterials = [routePrimary, routeSecondary];
     // Diffuse bounced fill lifts dark floor relief without replacing KTX2 channels.
@@ -540,7 +548,7 @@ export class BabylonParallaxArrayPresentation {
       // reference, not a dotted route painted on the floor.
       for (const side of [-1, 1]) {
         box(scene, datum, 'p28-g9-calibrated-baseline-conductor-' + baseline + '-' + side,
-          fiducialBrass, 0, 0.055, side * 0.36, length - 0.34, 0.11, 0.12);
+          machinedConductor, 0, 0.055, side * 0.36, length - 0.34, 0.11, 0.12);
       }
       for (let foot = 1; foot < 5; foot++) {
         const support = box(scene, datum, 'p28-g9-reference-isolator-foot-' + baseline + '-' + foot,
@@ -632,7 +640,7 @@ export class BabylonParallaxArrayPresentation {
             radius: 0.17, tessellation: 12,
           }, scene);
         conductor.parent = root;
-        conductor.material = calibrationInk;
+        conductor.material = machinedConductor;
         conductor.isPickable = false;
         for (const level of [1.1, 2.22, 3.35]) {
           box(scene, root, 'p28-g9-pylon-external-conductor-insulator-' + index + '-' + side + '-' + level,
@@ -1907,9 +1915,9 @@ export class BabylonParallaxArrayPresentation {
       // Sloped cyan readout and numbered brass channels also face up toward
       // the overhead Android camera, not only toward the local console front.
       box(scene, root, 'p28-g9-console-overhead-metric-glass-' + index,
-        referenceScreen, 0, 2.02, 0.12, 1.75, 0.10, 1.02);
+        referenceScreen, 0, 2.02, 0.12, 1.98, 0.10, 1.20);
       const consoleCalibration = MeshBuilder.CreatePlane('p28-g9-console-numbered-readout-' + index,
-        { width: 1.58, height: 0.80 }, scene);
+        { width: 1.80, height: 1.06 }, scene);
       consoleCalibration.parent = root;
       consoleCalibration.rotation.x = -Math.PI / 2;
       consoleCalibration.position.set(0, 2.085, 0.12);
@@ -2108,6 +2116,7 @@ export class BabylonParallaxArrayPresentation {
     this.readabilityLight = new PointLight('p27-c10-parallax-readability', new Vector3(cx, 2.8, cz), scene);
     this.readabilityLight.diffuse = colorFromHex(0xd7eff2);
     this.readabilityLight.range = 9.6;
+    this.actorFill = new ParallaxActorFill(scene);
     this.practicalLights = [
       new PointLight('p27-c10-practical-baseline', new Vector3(worldW * 0.42, 2.8, worldH * 0.36), scene),
       new PointLight('p27-c10-practical-deep-reference', new Vector3(worldW * 0.78, 2.8, worldH * 0.42), scene),
@@ -2353,8 +2362,13 @@ export class BabylonParallaxArrayPresentation {
     this.canvas.dataset.graphicsQuality = renderBudget.qualityMode;
   }
 
+  syncActorFill(roots: readonly TransformNode[], detailScale: number) {
+    if (!this.released) this.actorFill.sync(roots, detailScale);
+  }
+
   release(reason: string) {
     if (this.released) return;
+    this.actorFill.release();
     this.released = true;
     this.root.setEnabled(false);
     this.setLightingEnabled(false);
@@ -2390,6 +2404,7 @@ export class BabylonParallaxArrayPresentation {
     this.rimLight.dispose();
     this.emergencyLight.dispose();
     this.readabilityLight.dispose();
+    this.actorFill.dispose();
     this.practicalLights.forEach(light => light.dispose());
   }
 
