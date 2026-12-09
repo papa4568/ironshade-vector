@@ -9,6 +9,10 @@ const OWNER = 'papa4568';
 const REPO = 'ironshade-vector';
 const PR = 445;
 const CANDIDATE = 'e5ea0db140cfdf9f727647f3e887d7edbadaeee1';
+const REVIEWED_BASE = '42c313f1220afa72e0f80509778fad115a9d79a7';
+// Pin all repository sources behind the accepted build and visual proofs.
+const REVIEWED_BASE_TREE = '860343a317ef27360f216205254dba7132243dd4';
+const REVIEWED_CANDIDATE_TREE = 'c7238c3608846de43005a29e6021e1860e846a83';
 const HELPER = 'tools/p28g9-one-shot-native-source-bootstrap.mjs';
 const COMMAND = '/p28g9-promote-native 445 ' + CANDIDATE;
 const FILES = Object.freeze([
@@ -26,7 +30,27 @@ const SUCCESS_JOBS = Object.freeze([
   'Browser E2E / browser-e2e (desktop)',
   'Browser E2E / browser-e2e (mobile-landscape)',
 ]);
-const REPOSITORY_URL = 'https://api.github.com/repos/' + OWNER + '/' + REPO;
+const VISUAL_WORKFLOWS = [
+  ['G4', 'Jovian', 'p28-g4-jovian-visual-qa.yml'],
+  ['G5', 'Ice', 'p28-g5-ice-visual-qa.yml'],
+  ['G6', 'Lattice', 'p28-g6-lattice-visual-qa.yml'],
+  ['G7', 'Momentum', 'p28-g7-momentum-visual-qa.yml'],
+  ['G8', 'Cryo', 'p28-g8-cryo-visual-qa.yml'],
+  ['G9', 'Parallax', 'p28-g9-parallax-visual-qa.yml'],
+];
+const SHARED_PROOF_SOURCES = [
+  '.github/workflows/pr-candidate.yml',
+  '.github/workflows/browser-e2e.yml',
+  '.github/workflows/pr-android-apk.yml',
+  '.github/workflows/ev9-trusted-pr-candidate-observer.yml',
+  'agent/tools/candidate-artifact.mjs',
+  'capacitor.config.ts',
+  'package.json',
+  'package-lock.json',
+  'vite.config.ts',
+];
+const REPOSITORY = OWNER + '/' + REPO;
+const REPOSITORY_URL = 'https://api.github.com/repos/' + REPOSITORY;
 
 function authorized(event) {
   return event?.action === 'created'
@@ -69,6 +93,19 @@ function validateProtectedObjects(base, candidate) {
   assert.equal(expected.size, 3);
 }
 
+function validateProofSources(reviewedBase, currentBase, candidate) {
+  assert.equal(reviewedBase?.sha, REVIEWED_BASE_TREE, 'wrong reviewed base tree');
+  assert.equal(candidate?.sha, REVIEWED_CANDIDATE_TREE, 'wrong reviewed candidate tree');
+  validateProtectedObjects(reviewedBase, candidate);
+  validateProtectedObjects(currentBase, candidate);
+  for (const path of SHARED_PROOF_SOURCES) {
+    const reviewed = entry(reviewedBase, path);
+    assert.equal(entry(currentBase, path), reviewed, 'trusted proof source drift: ' + path);
+    assert.equal(entry(candidate, path), reviewed, 'unreviewed candidate proof source: ' + path);
+  }
+  for (const [, , file] of VISUAL_WORKFLOWS) entry(candidate, '.github/workflows/' + file);
+}
+
 function uniqueJob(jobs, name) {
   const found = jobs.filter(x => x.name === name);
   assert.equal(found.length, 1, 'unexpected job multiplicity: ' + name);
@@ -89,13 +126,23 @@ function assertTechnicalJobs(jobs) {
   assert(jobs.every(job => job.conclusion !== 'failure'), 'unexpected CI failure');
 }
 
-function exactRun(runs, expectedName) {
+function exactRun(runs, file, expectedName) {
   const matches = runs.filter(x => x.head_sha === CANDIDATE
     && x.event === 'pull_request'
+    && x.path === '.github/workflows/' + file
     && (x.pull_requests || []).some(p => p.number === PR));
   assert.equal(matches.length, 1, 'missing/ambiguous exact-SHA ' + expectedName + ' run');
-  assert.equal(matches[0].status, 'completed');
-  return matches[0];
+  const [run] = matches;
+  assert.equal(run.name, expectedName);
+  assert.equal(run.repository?.full_name, REPOSITORY);
+  assert.equal(run.head_repository?.full_name, REPOSITORY);
+  const [pull] = run.pull_requests.filter(p => p.number === PR);
+  assert.equal(pull.head?.sha, CANDIDATE);
+  assert.equal(pull.base?.ref, 'main');
+  assert.equal(pull.base?.sha, REVIEWED_BASE, 'workflow ran against a different base: ' + file);
+  assert.equal(run.status, 'completed');
+  assert.equal(run.conclusion, 'success', 'required workflow failed: ' + file);
+  return run;
 }
 
 async function promotion({ event, request, checkoutSha }) {
@@ -114,20 +161,27 @@ async function promotion({ event, request, checkoutSha }) {
     request('GET', '/git/commits/' + baseSha),
     request('GET', '/git/commits/' + CANDIDATE),
   ]);
-  const [baseTree, candidateTree] = await Promise.all([
+  assert.equal(mainCommit.sha, baseSha, 'trusted checkout commit mismatch');
+  assert.equal(candidateCommit.sha, CANDIDATE, 'reviewed game commit mismatch');
+  assert.equal(candidateCommit.tree?.sha, REVIEWED_CANDIDATE_TREE, 'reviewed game commit tree drift');
+  const [baseTree, candidateTree, reviewedBaseTree] = await Promise.all([
     request('GET', '/git/trees/' + mainCommit.tree.sha + '?recursive=1'),
-    request('GET', '/git/trees/' + candidateCommit.tree.sha + '?recursive=1'),
+    request('GET', '/git/trees/' + REVIEWED_CANDIDATE_TREE + '?recursive=1'),
+    request('GET', '/git/trees/' + REVIEWED_BASE_TREE + '?recursive=1'),
   ]);
-  validateProtectedObjects(baseTree, candidateTree);
+  assert.equal(baseTree.sha, mainCommit.tree.sha, 'trusted checkout tree mismatch');
+  validateProofSources(reviewedBaseTree, baseTree, candidateTree);
   assert.equal(entry(baseTree, HELPER).length, 40, 'trusted helper not installed on main');
 
   const ciRuns = await request('GET', '/actions/workflows/pr-candidate.yml/runs?event=pull_request&head_sha=' + CANDIDATE + '&per_page=100');
-  const technical = exactRun(ciRuns.workflow_runs || [], 'PR candidate');
+  assert.equal(ciRuns.total_count, ciRuns.workflow_runs?.length, 'truncated candidate workflow inventory');
+  const technical = exactRun(ciRuns.workflow_runs || [], 'pr-candidate.yml', 'PR Candidate Verification');
   const jobResult = await request('GET', '/actions/runs/' + technical.id + '/jobs?per_page=100');
   assert.equal(jobResult.total_count, jobResult.jobs?.length, 'truncated candidate jobs');
   assertTechnicalJobs(jobResult.jobs);
   const visualRuns = await request('GET', '/actions/workflows/p28-g9-parallax-visual-qa.yml/runs?event=pull_request&head_sha=' + CANDIDATE + '&per_page=100');
-  const visual = exactRun(visualRuns.workflow_runs || [], 'G9 visual');
+  assert.equal(visualRuns.total_count, visualRuns.workflow_runs?.length, 'truncated G9 workflow inventory');
+  const visual = exactRun(visualRuns.workflow_runs || [], 'p28-g9-parallax-visual-qa.yml', 'P28-G9 Exact APK Parallax Visual QA');
   assert.equal(visual.conclusion, 'success', 'real PNG and Copilot visual acceptance not successful');
   const visualJobResult = await request('GET', '/actions/runs/' + visual.id + '/jobs?per_page=100');
   assert.equal(visualJobResult.total_count, visualJobResult.jobs?.length);
@@ -140,10 +194,10 @@ async function promotion({ event, request, checkoutSha }) {
   // sibling flagship (as in the real P28-G5 device clipping regression) fails.
   const campaign = await request('GET', '/actions/runs?event=pull_request&head_sha=' + CANDIDATE + '&per_page=100');
   assert.equal(campaign.total_count, campaign.workflow_runs?.length, 'truncated exact-SHA workflow inventory');
-  for (const task of ['G4', 'G5', 'G6', 'G7', 'G8', 'G9']) {
-    const name = 'P28-' + task + ' Exact APK ' + ({ G4: 'Jovian', G5: 'Ice', G6: 'Lattice', G7: 'Momentum', G8: 'Cryo', G9: 'Parallax' })[task] + ' Visual QA';
-    const run = exactRun(campaign.workflow_runs.filter(x => x.name === name), name);
-    assert.equal(run.conclusion, 'success', 'sibling flagship image gate failed: ' + name);
+  for (const [task, scene, file] of VISUAL_WORKFLOWS) {
+    const name = 'P28-' + task + ' Exact APK ' + scene + ' Visual QA';
+    const run = exactRun(campaign.workflow_runs, file, name);
+    if (task === 'G9') assert.equal(run.id, visual.id, 'G9 workflow inventory mismatch');
   }
   // The transaction updates precisely the reviewed native source objects and
   // deletes the privileged helper atomically. The retained workflow cannot
@@ -187,15 +241,19 @@ async function selfTest() {
     { comment: { ...event.comment, author_association: 'COLLABORATOR' } },
   ]) assert.equal(authorized({ ...event, ...mutation }), false);
 
-  const old = 'a'.repeat(40), candidateTreeSha = 'b'.repeat(40), oldTree = 'c'.repeat(40);
+  const old = 'a'.repeat(40), oldTree = 'c'.repeat(40);
   const nextTree = 'd'.repeat(40), nextCommit = 'e'.repeat(40);
   const beforeFiles = FILES.map(x => ({ path: x.path, mode: '100644', type: 'blob', sha: x.before }));
   const afterFiles = FILES.map(x => ({ path: x.path, mode: '100644', type: 'blob', sha: x.after }));
-  const baseTree = { truncated: false, tree: [...beforeFiles,
-    { path: HELPER, mode: '100644', type: 'blob', sha: 'f'.repeat(40) },
-    { path: 'scripts/unchanged.mjs', mode: '100644', type: 'blob', sha: '8'.repeat(40) }] };
-  const candidateTree = { truncated: false, tree: [...afterFiles,
-    { path: 'scripts/unchanged.mjs', mode: '100644', type: 'blob', sha: '8'.repeat(40) }] };
+  const sharedFiles = [...SHARED_PROOF_SOURCES, 'scripts/unchanged.mjs']
+    .map(path => ({ path, mode: '100644', type: 'blob', sha: '8'.repeat(40) }));
+  const reviewedTree = { sha: REVIEWED_BASE_TREE, truncated: false, tree: [...beforeFiles, ...sharedFiles] };
+  const baseTree = { sha: oldTree, truncated: false, tree: [...reviewedTree.tree,
+    { path: HELPER, mode: '100644', type: 'blob', sha: 'f'.repeat(40) }] };
+  const candidateTree = { sha: REVIEWED_CANDIDATE_TREE, truncated: false, tree: [...afterFiles, ...sharedFiles,
+    ...VISUAL_WORKFLOWS.map(([, , file]) => ({
+      path: '.github/workflows/' + file, mode: '100644', type: 'blob', sha: '7'.repeat(40),
+    }))] };
   validateProtectedObjects(baseTree, candidateTree);
   for (const mutated of [
     { ...candidateTree, tree: [...candidateTree.tree, { path: 'scripts/other.mjs', mode: '100644', type: 'blob', sha: '9'.repeat(40) }] },
@@ -214,7 +272,16 @@ async function selfTest() {
     jobs.map(j => j.name === 'PR Candidate Verification' ? { ...j, conclusion: 'failure' } : j),
   ]) assert.throws(() => assertTechnicalJobs(bad));
 
-  function mock({ e = event, tree = candidateTree, jobList = jobs, visualOutcome = 'success', siblingOutcome = 'success', base = baseTree } = {}) {
+  function runRecord(id, file, name, conclusion = 'success') {
+    return { id, name, path: '.github/workflows/' + file, status: 'completed', conclusion,
+      head_sha: CANDIDATE, event: 'pull_request', repository: { full_name: REPOSITORY },
+      head_repository: { full_name: REPOSITORY }, pull_requests: [
+        { number: PR, head: { sha: CANDIDATE }, base: { ref: 'main', sha: REVIEWED_BASE } },
+      ] };
+  }
+
+  function mock({ e = event, tree = candidateTree, jobList = jobs, visualOutcome = 'success', siblingOutcome = 'success',
+    base = baseTree, technicalOverrides = {}, visualOverrides = {} } = {}) {
     const writes = [];
     async function request(method, path, data) {
       if (method !== 'GET') {
@@ -244,27 +311,27 @@ async function selfTest() {
       if (path === '/git/ref/heads/main') return { object: { sha: old } };
       if (path === '/pulls/' + PR) return { state: 'open', draft: true,
         head: { sha: CANDIDATE, repo: { full_name: OWNER + '/' + REPO } }, base: { ref: 'main' } };
-      if (path === '/git/commits/' + old) return { tree: { sha: oldTree } };
-      if (path === '/git/commits/' + CANDIDATE) return { tree: { sha: candidateTreeSha } };
+      if (path === '/git/commits/' + old) return { sha: old, tree: { sha: oldTree } };
+      if (path === '/git/commits/' + CANDIDATE) return { sha: CANDIDATE, tree: { sha: REVIEWED_CANDIDATE_TREE } };
       if (path === '/git/trees/' + oldTree + '?recursive=1') return base;
-      if (path === '/git/trees/' + candidateTreeSha + '?recursive=1') return tree;
+      if (path === '/git/trees/' + REVIEWED_BASE_TREE + '?recursive=1') return reviewedTree;
+      if (path === '/git/trees/' + REVIEWED_CANDIDATE_TREE + '?recursive=1') return tree;
       if (path.startsWith('/actions/workflows/pr-candidate.yml/runs?')) return {
-        workflow_runs: [{ id: 101, status: 'completed', head_sha: CANDIDATE, event: 'pull_request', pull_requests: [{ number: PR }] }] };
+        total_count: 1, workflow_runs: [{ ...runRecord(101, 'pr-candidate.yml', 'PR Candidate Verification'), ...technicalOverrides }] };
       if (path === '/actions/runs/101/jobs?per_page=100') return { total_count: jobList.length, jobs: jobList };
       if (path.startsWith('/actions/workflows/p28-g9-parallax-visual-qa.yml/runs?')) return {
-        workflow_runs: [{ id: 102, status: 'completed', conclusion: visualOutcome,
-          head_sha: CANDIDATE, event: 'pull_request', pull_requests: [{ number: PR }] }] };
+        total_count: 1, workflow_runs: [{
+          ...runRecord(102, 'p28-g9-parallax-visual-qa.yml', 'P28-G9 Exact APK Parallax Visual QA', visualOutcome),
+          ...visualOverrides,
+        }] };
       if (path === '/actions/runs/102/jobs?per_page=100') return { total_count: 2, jobs: [
         { name: 'G9 Real Android Gameplay Pixels and Provenance', conclusion: 'success' },
         { name: 'G9 Independent Copilot PNG Inspection', conclusion: 'success' },
       ] };
       if (path.startsWith('/actions/runs?event=pull_request&head_sha=')) {
-        const names = ['Jovian', 'Ice', 'Lattice', 'Momentum', 'Cryo', 'Parallax'];
-        return { total_count: 6, workflow_runs: names.map((name, index) => ({
-          name: 'P28-G' + (index + 4) + ' Exact APK ' + name + ' Visual QA',
-          id: 401 + index, status: 'completed', conclusion: index === 1 ? siblingOutcome : 'success',
-          head_sha: CANDIDATE, event: 'pull_request', pull_requests: [{ number: PR }],
-        })) };
+        return { total_count: 6, workflow_runs: VISUAL_WORKFLOWS.map(([task, scene, file], index) =>
+          runRecord(task === 'G9' ? 102 : 401 + index, file, 'P28-' + task + ' Exact APK ' + scene + ' Visual QA',
+            task === 'G5' ? siblingOutcome : 'success')) };
       }
       throw new Error('unknown external dependency ' + path);
     }
@@ -282,6 +349,13 @@ async function selfTest() {
     { jobList: jobs.map(j => j.name === 'Android PR / Android PR API 35 Smoke' ? { ...j, conclusion: 'failure' } : j) },
     { visualOutcome: 'failure' },
     { siblingOutcome: 'failure' },
+    { tree: { ...candidateTree, sha: '9'.repeat(40) } },
+    { tree: { ...candidateTree, tree: candidateTree.tree.map(file =>
+      file.path === '.github/workflows/pr-android-apk.yml' ? { ...file, sha: '9'.repeat(40) } : file) } },
+    { base: { ...baseTree, tree: baseTree.tree.map(file =>
+      file.path === 'package-lock.json' ? { ...file, sha: '9'.repeat(40) } : file) } },
+    { technicalOverrides: { pull_requests: [{ number: PR, head: { sha: CANDIDATE }, base: { ref: 'main', sha: old } }] } },
+    { visualOverrides: { path: '.github/workflows/unreviewed.yml' } },
     { base: { ...baseTree, tree: baseTree.tree.map(x => x.path === FILES[0].path ? { ...x, sha: '9'.repeat(40) } : x) } },
   ]) {
     const f = mock(options);
@@ -291,7 +365,7 @@ async function selfTest() {
   const raced = mock();
   await assert.rejects(() => promotion({ ...raced, checkoutSha: nextCommit }));
   assert.equal(raced.writes.length, 0);
-  console.log('P28G9_ONE_SHOT_BOOTSTRAP_SELF_TEST_PASS cases=auth+pin+tree+CI+visual+nonforce+retirement');
+  console.log('P28G9_ONE_SHOT_BOOTSTRAP_SELF_TEST_PASS cases=auth+pin+tree+proof-source+CI+visual+nonforce+retirement');
 }
 
 async function githubRequest(method, path, data) {
