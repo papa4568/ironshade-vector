@@ -1,3 +1,5 @@
+import { testParallaxRelease } from './parallax-release';
+import { testParallaxNormalFrame } from './parallax-normal-frame';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
@@ -900,7 +902,7 @@ assert.ok(g9Workflow.includes('github.event.pull_request.head.sha'));
 assert.ok(g9Workflow.includes('android-p28g9-parallax-array-action.png'));
 assert.ok(g9Verify.includes('auditGameplayPair(normal, action)'));
 assert.ok(g9Verify.includes('valid: provenance.valid && pixels.valid'));
-assert.match(g9Capture, /const start = await snapshotNormal\(\);[\s\S]*?await capture\(normalPath\);[\s\S]*?const end = await snapshotNormal\(\);[\s\S]*?beforeVisual = end;/);
+testParallaxRelease();
 const validG9Proof = {
   mapReentry: 'exit-to-command-and-redeploy:ready', capturedRoute: 'parallax-array', backend: 'webgl2',
   tier: 'high', captureMode: 'high-tier-qa-visual-only',
@@ -983,10 +985,6 @@ assert.ok(!presentation.includes('verticalRuler.position.set(3.8')
   && !presentation.includes("{ width: 3.56, height: 1.92 }"),
   'instrument must remain a bounded physical ruler rather than opaque HUD-sized billboard');
 
-console.log('BABYLON_PARALLAX_ARRAY_PASS identity=baseline-pylons|metrology-composite|reference-violet|inertial-reference routes='
-  + navigation.routes.length + ' landmarks=' + navigation.landmarks.map(item => item.label).join('|') + ' shear=8s>19s references=3');
-
-
 // Exercise the actual Babylon light inclusion lifecycle, including instanced
 // authored meshes, route release, replacement membership and unrelated deck.
 {
@@ -1041,3 +1039,11 @@ assert.ok(presentation.includes('baselineScale.emissiveTexture = this.baselineSc
   && presentation.includes("baselineInk.font = 'bold 66px monospace';")
   && presentation.includes('machinedConductor.bumpTexture = this.datumNormalTexture;'),
   'Physical scale contrast must retain the actual engraved atlas, relief and separate alloy conductors');
+
+testParallaxNormalFrame().then(() => {
+  console.log('BABYLON_PARALLAX_ARRAY_PASS identity=baseline-pylons|metrology-composite|reference-violet|inertial-reference routes='
+    + navigation.routes.length + ' landmarks=' + navigation.landmarks.map(item => item.label).join('|') + ' shear=8s>19s references=3');
+}).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

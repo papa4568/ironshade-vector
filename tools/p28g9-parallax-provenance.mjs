@@ -51,3 +51,31 @@ export function auditParallaxVisualProvenance(state) {
     problems.push('late-asset-pop-in');
   return { valid: problems.length === 0, problems };
 }
+
+// A retry produces a new PNG. Only retain the inventory that brackets the
+// accepted frame, even if previous attempts had fully loaded materials.
+export async function captureStableNormal({ snapshot, capture, inspect, sleep, log }) {
+  let lastFailure;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    await sleep(attempt === 1 ? 1250 : 1100);
+    const start = await snapshot();
+    if (!start) {
+      lastFailure = 'scene not ready';
+      continue;
+    }
+    const normalBytes = await capture();
+    const end = await snapshot();
+    if (!end || JSON.stringify(start) !== JSON.stringify(end)) {
+      lastFailure = 'inventory changed during capture';
+      log('ANDROID_P28G9_NORMAL_INVENTORY_CHANGED attempt=' + attempt);
+      continue;
+    }
+    const deckNormal = inspect();
+    if (deckNormal.valid) return { beforeVisual: end, normalBytes, deckNormal };
+    lastFailure = JSON.stringify(deckNormal);
+    log('ANDROID_P28G9_KTX2_DECK_NOT_YET_VISIBLE attempt=' + attempt
+      + ' realPixelEdgeRatio=' + deckNormal.edgeRatio);
+  }
+  throw new Error('P28-G9 normal frame never showed stable authored assets and textured survey deck relief: '
+    + lastFailure);
+}
