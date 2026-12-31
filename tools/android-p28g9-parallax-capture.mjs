@@ -396,7 +396,8 @@ try {
     await redeployParallaxForShear('recover-live-director-window');
   }
   console.log('ANDROID_P28G9_AUTHORED_SHEAR_VISIBLE_PASS hazard=reference-shear readiness=concurrent');
-  const beforeVisual = await evaluate(`(() => {
+  const snapshotNormal = () => evaluate(`(() => {
+    if (!(${ready})) return null;
     const d = document.querySelector('canvas')?.dataset ?? {};
     return { assetIds: d.babylonSharedWorldAssets ?? '',
       mappedObjects: Number(d.babylonSharedWorldMappedCount ?? 0),
@@ -408,18 +409,27 @@ try {
   // rendered frames. Sample *real screenshot pixels* and recapture boundedly
   // until the expected KTX2 diamond-plate relief exists in the normal frame.
   // Never synthesize, re-color, crop or accept a flat frame.
+  let beforeVisual;
   let normalBytes = 0;
   let deckNormal = null;
   const normalPath = 'android-p28g9-parallax-array-normal.png';
   for (let frameAttempt = 1; frameAttempt <= 5; frameAttempt += 1) {
     await sleep(frameAttempt === 1 ? 1250 : 1100);
+    const start = await snapshotNormal();
+    if (!start) continue;
     normalBytes = await capture(normalPath);
+    const end = await snapshotNormal();
+    if (!end || JSON.stringify(start) !== JSON.stringify(end)) {
+      console.log('ANDROID_P28G9_NORMAL_INVENTORY_CHANGED attempt=' + frameAttempt);
+      continue;
+    }
+    beforeVisual = end;
     deckNormal = auditParallaxDeckRelief(decodeScreenshotPng(readFileSync(normalPath)));
     if (deckNormal.valid) break;
     console.log('ANDROID_P28G9_KTX2_DECK_NOT_YET_VISIBLE attempt=' + frameAttempt
       + ' realPixelEdgeRatio=' + deckNormal.edgeRatio);
   }
-  if (!deckNormal?.valid) throw new Error('P28-G9 real normal frame never gained textured survey deck relief: '
+  if (!deckNormal?.valid) throw new Error('P28-G9 normal frame never showed stable authored assets and textured survey deck relief: '
     + JSON.stringify(deckNormal));
   console.log('ANDROID_P28G9_KTX2_DECK_VISIBLE_PASS realPixelEdgeRatio=' + deckNormal.edgeRatio);
   const before = await evaluate("document.querySelector('canvas')?.dataset.babylonParallaxArrayPlayerPosition ?? ''");

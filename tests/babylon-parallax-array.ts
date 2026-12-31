@@ -15,6 +15,7 @@ import {
   BABYLON_PARALLAX_ARRAY_LIGHTING,
   BABYLON_PARALLAX_PREMIUM_SURFACES,
   parallaxArrayRenderProfile,
+  parallaxSurfaceReady,
   parallaxReferenceState,
   parallaxReferenceRingFitsFrame,
   parallaxShearMode,
@@ -661,9 +662,21 @@ assert.ok(presentation.includes("this.premiumSurfaces = createBabylonPremiumPbrS
 for (const id of BABYLON_PARALLAX_PREMIUM_SURFACES) {
   assert.ok(presentation.includes("this.premiumSurfaces.get('" + id + "')"), 'unbound Parallax KTX2 family: ' + id);
 }
-assert.ok(presentation.includes("material.albedoTexture?.isReady() === true"));
-assert.ok(presentation.includes("material.bumpTexture?.isReady() === true"));
-assert.ok(presentation.includes("material.metallicTexture?.isReady() === true"));
+{
+  const ready = { isReady: () => true };
+  const loading = { isReady: () => false };
+  const base = { albedoTexture: ready, bumpTexture: ready, metallicTexture: ready };
+  const check = (id: string, maps: object) =>
+    parallaxSurfaceReady(id, maps as Parameters<typeof parallaxSurfaceReady>[1]);
+  for (const id of BABYLON_PARALLAX_PREMIUM_SURFACES) {
+    assert.equal(check(id, base), id !== 'emissive-fixture');
+    const complete = { ...base, emissiveTexture: ready };
+    assert.ok(check(id, complete));
+    for (const channel of Object.keys(complete)) {
+      assert.equal(check(id, { ...complete, [channel]: loading }), false, id + '/' + channel);
+    }
+  }
+}
 assert.ok(presentation.includes("this.canvas.dataset.babylonEnvironmentState = premiumReady && this.iblReady ? 'ready' : 'loading'"));
 assert.ok(presentation.includes("this.iblTexture = new CubeTexture('/assets/environments/refinery-prefiltered.env'"));
 assert.ok(presentation.includes("this.premiumSurfaces.dispose()"));
@@ -886,6 +899,8 @@ assert.ok(g9Workflow.includes('G9 Independent Copilot PNG Inspection'));
 assert.ok(g9Workflow.includes('github.event.pull_request.head.sha'));
 assert.ok(g9Workflow.includes('android-p28g9-parallax-array-action.png'));
 assert.ok(g9Verify.includes('auditGameplayPair(normal, action)'));
+assert.ok(g9Verify.includes('valid: provenance.valid && pixels.valid'));
+assert.match(g9Capture, /const start = await snapshotNormal\(\);[\s\S]*?await capture\(normalPath\);[\s\S]*?const end = await snapshotNormal\(\);[\s\S]*?beforeVisual = end;/);
 const validG9Proof = {
   mapReentry: 'exit-to-command-and-redeploy:ready', capturedRoute: 'parallax-array', backend: 'webgl2',
   tier: 'high', captureMode: 'high-tier-qa-visual-only',
@@ -903,6 +918,22 @@ const validG9Proof = {
   shearTimeline: '8.0s:first-shear>19.0s:deep-reference-reversal',
 };
 assert.ok(auditParallaxVisualProvenance(validG9Proof).valid);
+// The normal frame must be fully authored even when both frames report the same asset IDs.
+for (const patch of [{ beforeAuthoredObjects: 4 }, { beforeMappedObjects: undefined }, { beforeMappedObjects: 0, beforeAuthoredObjects: 0 }]) {
+  const result = auditParallaxVisualProvenance({ ...validG9Proof, ...patch });
+  assert.ok(!result.valid && result.problems.includes('late-asset-pop-in'));
+}
+const activatedFamily = {
+  ...validG9Proof, assetIds: validG9Proof.assetIds + ',refinery-processor-lod0',
+  mappedObjects: 6, authoredObjects: 6, worldObjects: 6,
+};
+assert.ok(auditParallaxVisualProvenance(activatedFamily).valid, 'fully authored activation should pass');
+assert.ok(auditParallaxVisualProvenance({ ...validG9Proof, assetIds: activatedFamily.assetIds })
+  .problems.includes('late-asset-pop-in'), 'a new asset family needs a newly active object');
+const incorrectCount = auditParallaxVisualProvenance({
+  ...validG9Proof, surfaceDetail: validG9Proof.surfaceDetail.replace('pylon-fiducial:27', 'pylon-fiducial:270'),
+});
+assert.ok(!incorrectCount.valid && incorrectCount.problems.includes('missing-metrology-detail:pylon-fiducial:27'));
 assert.ok(!auditParallaxVisualProvenance({ ...validG9Proof, premiumBindings: 0 }).valid);
 assert.ok(!auditParallaxVisualProvenance({ ...validG9Proof, fallbackObjects: 1 }).valid);
 assert.ok(!auditParallaxVisualProvenance({ ...validG9Proof, routeMaxWidth: 0.5 }).valid);

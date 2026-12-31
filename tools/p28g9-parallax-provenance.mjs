@@ -20,9 +20,10 @@ export function auditParallaxVisualProvenance(state) {
     problems.push('missing-or-occluded-objective');
   if (state?.actionInput !== 'manual-aim+live-touch-fire' || !(finite('shotsAfter') > finite('shotsBefore')))
     problems.push('no-real-combat-action');
+  const details = new Set(typeof state?.surfaceDetail === 'string' ? state.surfaceDetail.split('+') : []);
   for (const detail of ['pylon-fiducial:27', 'frame-scale:30',
       'carriage-stud:18', 'console-knob:9', 'anchor-insulator:8']) {
-    if (!state?.surfaceDetail?.includes(detail)) problems.push('missing-metrology-detail:' + detail);
+    if (!details.has(detail)) problems.push('missing-metrology-detail:' + detail);
   }
   if (state?.hazardLanguage !== 'shared-hazards+reference-shear+gravity-split+physical-baseline-alignment')
     problems.push('missing-reference-shear-hazard-cues');
@@ -37,15 +38,14 @@ export function auditParallaxVisualProvenance(state) {
   const beforeIds = (state?.beforeAssetIds ?? '').split(',').filter(Boolean);
   const afterIds = (state?.assetIds ?? '').split(',').filter(Boolean);
   const addedIds = afterIds.filter(id => !beforeIds.includes(id));
+  const beforeMapped = finite('beforeMappedObjects'), beforeAuthored = finite('beforeAuthoredObjects');
+  const beforeReady = beforeMapped > 0 && beforeMapped === beforeAuthored;
   const onlyNewlyActivated = addedIds.length > 0
     && beforeIds.length > 0
     && beforeIds.every(id => afterIds.includes(id))
-    && finite('beforeMappedObjects') > 0
-    && finite('beforeMappedObjects') === finite('beforeAuthoredObjects')
-    && mapped > finite('beforeMappedObjects')
-    && authored > finite('beforeAuthoredObjects')
-    && addedIds.length <= mapped - finite('beforeMappedObjects');
-  if ((state?.beforeAssetIds !== state?.assetIds && !onlyNewlyActivated)
+    && mapped > beforeMapped && authored > beforeAuthored
+    && addedIds.length <= mapped - beforeMapped;
+  if (!beforeReady || (state?.beforeAssetIds !== state?.assetIds && !onlyNewlyActivated)
       || state?.beforeArtState !== 'ready' || state?.beforePremium !== 'ready'
       || state?.beforeIbl !== 'shared-prefiltered:ready')
     problems.push('late-asset-pop-in');
