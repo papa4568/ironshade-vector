@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { captureAcceptedG9Frame } from './p28g9-android-frame.mjs';
 import { decodeScreenshotPng } from '../scripts/verify-p28g2-gameplay-frames.mjs';
+import { captureStableNormal } from './p28g9-parallax-provenance.mjs';
 import { auditParallaxDeckRelief } from './p28g9-deck-relief.mjs';
 
 const endpoint = process.env.CDP_ENDPOINT ?? 'http://127.0.0.1:9222';
@@ -396,7 +397,8 @@ try {
     await redeployParallaxForShear('recover-live-director-window');
   }
   console.log('ANDROID_P28G9_AUTHORED_SHEAR_VISIBLE_PASS hazard=reference-shear readiness=concurrent');
-  const beforeVisual = await evaluate(`(() => {
+  const snapshotNormal = () => evaluate(`(() => {
+    if (!(${ready})) return null;
     const d = document.querySelector('canvas')?.dataset ?? {};
     return { assetIds: d.babylonSharedWorldAssets ?? '',
       mappedObjects: Number(d.babylonSharedWorldMappedCount ?? 0),
@@ -408,19 +410,14 @@ try {
   // rendered frames. Sample *real screenshot pixels* and recapture boundedly
   // until the expected KTX2 diamond-plate relief exists in the normal frame.
   // Never synthesize, re-color, crop or accept a flat frame.
-  let normalBytes = 0;
-  let deckNormal = null;
   const normalPath = 'android-p28g9-parallax-array-normal.png';
-  for (let frameAttempt = 1; frameAttempt <= 5; frameAttempt += 1) {
-    await sleep(frameAttempt === 1 ? 1250 : 1100);
-    normalBytes = await capture(normalPath);
-    deckNormal = auditParallaxDeckRelief(decodeScreenshotPng(readFileSync(normalPath)));
-    if (deckNormal.valid) break;
-    console.log('ANDROID_P28G9_KTX2_DECK_NOT_YET_VISIBLE attempt=' + frameAttempt
-      + ' realPixelEdgeRatio=' + deckNormal.edgeRatio);
-  }
-  if (!deckNormal?.valid) throw new Error('P28-G9 real normal frame never gained textured survey deck relief: '
-    + JSON.stringify(deckNormal));
+  const { beforeVisual, normalBytes, deckNormal } = await captureStableNormal({
+    snapshot: snapshotNormal,
+    capture: () => capture(normalPath),
+    inspect: () => auditParallaxDeckRelief(decodeScreenshotPng(readFileSync(normalPath))),
+    sleep,
+    log: console.log,
+  });
   console.log('ANDROID_P28G9_KTX2_DECK_VISIBLE_PASS realPixelEdgeRatio=' + deckNormal.edgeRatio);
   const before = await evaluate("document.querySelector('canvas')?.dataset.babylonParallaxArrayPlayerPosition ?? ''");
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'd', code: 'KeyD', windowsVirtualKeyCode: 68, nativeVirtualKeyCode: 68 });

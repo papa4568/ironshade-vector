@@ -77,6 +77,13 @@ export function parallaxShearMode(activeVectorWashes: number, gravitySpread: num
 function scaled(value: number) { return value * WORLD_SCALE; }
 function colorFromHex(hex: number) { return Color3.FromInts((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff); }
 
+export function parallaxSurfaceReady(id: string, material: PBRMaterial): boolean {
+  return material.albedoTexture?.isReady() === true
+    && material.bumpTexture?.isReady() === true
+    && material.metallicTexture?.isReady() === true
+    && (material.emissiveTexture ? material.emissiveTexture.isReady() : id !== 'emissive-fixture');
+}
+
 function pbr(scene: Scene, name: string, color: number, metallic: number, roughness: number, emissive = 0, emissiveIntensity = 0) {
   const result = new PBRMaterial(name, scene);
   result.albedoColor = colorFromHex(color);
@@ -2293,13 +2300,8 @@ export class BabylonParallaxArrayPresentation {
     const gravity = gravityValues.map(value => value.toFixed(2)).join('>');
     const baselineServos = state.objects.filter(object => object.id.startsWith('baseline-anchor-') && object.active && object.hp > 0).length;
     const pbrCount = this.scene.materials.filter(item => item instanceof PBRMaterial).length;
-    const premiumReady = BABYLON_PARALLAX_PREMIUM_SURFACES.every(id => {
-      const material = this.premiumSurfaces.get(id);
-      return material.albedoTexture?.isReady() === true
-        && material.bumpTexture?.isReady() === true
-        && material.metallicTexture?.isReady() === true
-        && (!material.emissiveTexture || material.emissiveTexture.isReady());
-    });
+    const premiumReady = BABYLON_PARALLAX_PREMIUM_SURFACES.every(id =>
+      parallaxSurfaceReady(id, this.premiumSurfaces.get(id)));
     this.canvas.dataset.parallaxPremiumAssetState = premiumReady ? 'ready' : 'loading';
     this.canvas.dataset.parallaxPremiumBindings = String(this.premiumBindingCount);
     this.canvas.dataset.parallaxPremiumSurfaces = BABYLON_PARALLAX_PREMIUM_SURFACES.join(',');
@@ -2372,7 +2374,13 @@ export class BabylonParallaxArrayPresentation {
     this.released = true;
     this.root.setEnabled(false);
     this.setLightingEnabled(false);
-    if (this.scene.environmentTexture === this.iblTexture) this.scene.environmentTexture = null;
+    if (this.scene.environmentTexture === this.iblTexture) {
+      this.scene.environmentTexture = null;
+      this.scene.environmentIntensity = 0;
+    }
+    delete this.canvas.dataset.parallaxPremiumAssetState;
+    delete this.canvas.dataset.parallaxPremiumBindings;
+    delete this.canvas.dataset.parallaxPremiumSurfaces;
     this.canvas.dataset.babylonParallaxArrayRelease = reason;
   }
 

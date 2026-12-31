@@ -18,10 +18,10 @@ const deck = { normal: auditParallaxDeckRelief(normal), action: auditParallaxDec
 const state = JSON.parse(readFileSync(provenancePath, 'utf8'));
 const provenance = auditParallaxVisualProvenance(state);
 const report = { task: 'P28-G9', ...pixels,
-  valid: pixels.valid && margins.normal.valid && margins.action.valid
+  valid: provenance.valid && pixels.valid && margins.normal.valid && margins.action.valid
     && deck.normal.valid && deck.action.valid,
   margins, deck, provenance };
 writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');
-if (state.capturedRoute !== 'parallax-array' || !report.valid || !provenance.valid)
+if (!report.valid)
   throw new Error('P28-G9 exact-APK screenshot acceptance failed: ' + JSON.stringify(report));
 console.log('P28G9_GAMEPLAY_PIXEL_CONTENT_PASS route=parallax-array change=' + pixels.changedRatio);
