@@ -1,6 +1,7 @@
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
 import { PointLight } from '@babylonjs/core/Lights/pointLight';
+import { CubeTexture } from '@babylonjs/core/Materials/Textures/cubeTexture';
 import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
@@ -10,11 +11,17 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
+import { createBabylonPremiumPbrSurfaceLibrary, type BabylonPremiumPbrSurfaceLibrary } from './babylonPremiumPbrSurfaceLibrary';
+import { babylonRouteMarkingWidth, BABYLON_ROUTE_MARKING_WIDTHS } from './babylonRouteMarkings';
 import { getMapNavigationPlan } from './mapNavigation';
 import type { RenderBudgetSnapshot } from './renderQuality';
 import { getWorldSize, type CombatObject, type SimState } from './sim';
 
 const WORLD_SCALE = 0.02;
+
+export const BABYLON_PARALLAX_ARRAY_PREMIUM_SURFACES = [
+  'deck-plate', 'painted-metal', 'bare-metal', 'polymer-rubber', 'emissive-fixture',
+] as const;
 
 export const BABYLON_PARALLAX_ARRAY_IDENTITY = Object.freeze({
   silhouette: 'baseline-pylons',
@@ -82,6 +89,15 @@ function box(scene: Scene, parent: TransformNode, name: string, material: PBRMat
   return mesh;
 }
 
+function bearing(scene: Scene, parent: TransformNode, name: string, material: PBRMaterial, y: number, diameter: number, height: number) {
+  const mesh = MeshBuilder.CreateCylinder(name, { diameter, height, tessellation: 24 }, scene);
+  mesh.parent = parent;
+  mesh.position.y = y;
+  mesh.material = material;
+  mesh.isPickable = false;
+  return mesh;
+}
+
 function routeSegment(scene: Scene, parent: TransformNode, material: PBRMaterial, name: string, ax: number, az: number, bx: number, bz: number, width: number) {
   const dx = bx - ax;
   const dz = bz - az;
@@ -115,7 +131,13 @@ type ShearRig = { root: TransformNode; disc: Mesh; ring: Mesh };
 
 export class BabylonParallaxArrayPresentation {
   private readonly root: TransformNode;
-  private readonly materials: PBRMaterial[];
+  private readonly premiumSurfaces: BabylonPremiumPbrSurfaceLibrary;
+  private readonly premiumBindingCount: number;
+  private readonly ownedMaterials: PBRMaterial[];
+  private readonly iblTexture: CubeTexture;
+  private readonly vernierTicks: Mesh[] = [];
+  private readonly violet: PBRMaterial;
+  private readonly cyan: PBRMaterial;
   private readonly routeMaterials: readonly [PBRMaterial, PBRMaterial];
   private readonly pylonRigs: PylonRig[] = [];
   private readonly frames: TransformNode[] = [];
@@ -148,14 +170,22 @@ export class BabylonParallaxArrayPresentation {
     const cz = worldH * 0.5;
 
     this.root = new TransformNode('p27-c10-parallax-array-environment', scene);
-    const floor = pbr(scene, 'p27-c10-parallax-floor', 0x12101b, 0.64, 0.50);
-    const graphite = pbr(scene, 'p27-c10-graphite-structure', 0x191724, 0.82, 0.32);
-    const shell = pbr(scene, 'p27-c10-reference-shell', 0x4a405f, 0.68, 0.30, 0x665a82, 0.06);
-    const violet = pbr(scene, 'p27-c10-violet-alignment', 0x665a82, 0.44, 0.30, 0x9a87cf, 0.32);
-    const cyan = pbr(scene, 'p27-c10-cyan-readout', 0x315d66, 0.38, 0.28, 0x82d7df, 0.34);
-    const routePrimary = pbr(scene, 'p27-c10-route-primary', 0x4c4168, 0.42, 0.42, 0x9a87cf, 0.22);
-    const routeSecondary = pbr(scene, 'p27-c10-route-secondary', 0x263b45, 0.46, 0.48, 0x69b7c1, 0.13);
-    this.materials = [floor, graphite, shell, violet, cyan, routePrimary, routeSecondary];
+    this.premiumSurfaces = createBabylonPremiumPbrSurfaceLibrary(scene);
+    const floor = this.premiumSurfaces.get('deck-plate');
+    const graphite = this.premiumSurfaces.get('bare-metal');
+    const shell = this.premiumSurfaces.get('painted-metal');
+    const isolator = this.premiumSurfaces.get('polymer-rubber');
+    const fixture = this.premiumSurfaces.get('emissive-fixture');
+    graphite.albedoColor = new Color3(0.66, 0.66, 0.78);
+    shell.albedoColor = new Color3(0.85, 0.77, 0.96);
+    shell.emissiveColor = colorFromHex(0x665a82).scale(0.055);
+    fixture.emissiveColor = colorFromHex(0xccb8fc).scale(0.35);
+    const violet = this.violet = pbr(scene, 'p27-c10-violet-alignment', 0x665a82, 0.44, 0.30, 0x9a87cf, 0.32);
+    const cyan = this.cyan = pbr(scene, 'p27-c10-cyan-readout', 0x315d66, 0.38, 0.28, 0x82d7df, 0.34);
+    const ceramic = pbr(scene, 'p28-g9-ceramic-scale', 0xaca6bb, 0.12, 0.63);
+    const routePrimary = pbr(scene, 'p27-c10-route-primary', 0x372f49, 0.10, 0.91, 0x9a87cf, 0.025);
+    const routeSecondary = pbr(scene, 'p27-c10-route-secondary', 0x203340, 0.08, 0.94, 0x69b7c1, 0.012);
+    this.ownedMaterials = [violet, cyan, ceramic, routePrimary, routeSecondary];
     this.routeMaterials = [routePrimary, routeSecondary];
     box(scene, this.root, 'p27-c10-parallax-floor-mesh', floor, cx, -0.08, cz, worldW, 0.16, worldH);
 
@@ -170,6 +200,18 @@ export class BabylonParallaxArrayPresentation {
       root.position.set(scaled(x), 0, scaled(z));
       box(scene, root, 'p27-c10-pylon-foot-' + index, graphite, 0, 0.24, 0, 1.40, 0.48, 1.40);
       box(scene, root, 'p27-c10-pylon-spine-' + index, shell, 0, 2.15, 0, 0.72, 4.30, 0.72);
+      // Concentric isolation pad and calibrated azimuth table. The split
+      // sight above the spindle leaves the pulsing cyan core visible overhead.
+      bearing(scene, root, 'p28-g9-pylon-isolator-' + index, isolator, 0.10, 2.38, 0.20);
+      bearing(scene, root, 'p28-g9-pylon-turntable-' + index, graphite, 0.35, 2.12, 0.30);
+      bearing(scene, root, 'p28-g9-pylon-collar-' + index, shell, 0.58, 1.46, 0.16);
+      box(scene, root, 'p28-g9-pylon-index-' + index, fixture, 0, 0.53, -0.90, 0.14, 0.06, 0.27);
+      for (const side of [-1, 1]) {
+        box(scene, root, 'p28-g9-pylon-sight-' + index + '-' + side, ceramic,
+          side * 0.51, 4.13, 0, 0.28, 0.43, 0.91);
+        box(scene, root, 'p28-g9-pylon-trunnion-' + index + '-' + side, graphite,
+          side * 0.48, 3.84, 0, 0.36, 0.20, 0.55);
+      }
       const rings: Mesh[] = [];
       for (const [ringIndex, y] of [1.15, 2.25, 3.35].entries()) {
         const ring = MeshBuilder.CreateTorus('p27-c10-pylon-ring-' + index + '-' + ringIndex, { diameter: 2.16, thickness: 0.10, tessellation: 30 }, scene);
@@ -182,7 +224,7 @@ export class BabylonParallaxArrayPresentation {
       }
       const core = MeshBuilder.CreateSphere('p27-c10-pylon-core-' + index, { diameter: 0.58, segments: 12 }, scene);
       core.parent = root;
-      core.position.y = 4.12;
+      core.position.y = 4.43;
       core.material = cyan;
       core.isPickable = false;
       this.pylonRigs.push({ id, root, rings, core });
@@ -197,6 +239,14 @@ export class BabylonParallaxArrayPresentation {
       box(scene, root, 'p27-c10-frame-right-' + index, graphite, 0.72, 1.48, 0, 0.22, 2.96, 0.32);
       box(scene, root, 'p27-c10-frame-top-' + index, shell, 0, 2.82, 0, 1.66, 0.22, 0.36);
       box(scene, root, 'p27-c10-frame-readout-' + index, cyan, 0, 1.68, 0, 1.10, 0.10, 0.20);
+      const optic = bearing(scene, root, 'p28-g9-frame-optic-' + index, graphite, 2.82, 0.63, 0.84);
+      optic.rotation.x = Math.PI / 2;
+      for (const side of [-1, 1]) {
+        const lens = bearing(scene, root, 'p28-g9-frame-lens-' + index + '-' + side, violet, 2.82, 0.44, 0.06);
+        lens.rotation.x = Math.PI / 2;
+        lens.position.z = side * 0.44;
+        box(scene, root, 'p28-g9-frame-boot-' + index + '-' + side, isolator, side * 0.72, 0.15, 0, 0.46, 0.30, 0.82);
+      }
       this.frames.push(root);
     });
 
@@ -209,6 +259,14 @@ export class BabylonParallaxArrayPresentation {
       box(scene, root, 'p27-c10-carriage-mass-' + index, shell, 0, 0.92, 0, 1.34, 0.76, 0.72);
       const rail = box(scene, root, 'p27-c10-carriage-rail-' + index, violet, 0, 0.09, 0, 3.40, 0.08, 0.14);
       rail.position.y = 0.08;
+      box(scene, root, 'p28-g9-carriage-encoder-' + index, shell, 0, 0.74, -0.49, 2.14, 0.30, 0.26);
+      for (let tick = 0; tick < 5; tick++) {
+        this.vernierTicks.push(box(scene, root, 'p28-g9-vernier-tick-' + index + '-' + tick, ceramic,
+          (tick - 2) * 0.40, 0.91, -0.49, 0.074, 0.04, tick === 2 ? 0.25 : 0.14));
+      }
+      for (const side of [-1, 1]) {
+        box(scene, root, 'p28-g9-carriage-stop-' + index + '-' + side, isolator, side * 1.57, 0.24, 0, 0.28, 0.48, 0.56);
+      }
       this.carriages.push(root);
     });
 
@@ -248,7 +306,7 @@ export class BabylonParallaxArrayPresentation {
     const navigation = getMapNavigationPlan('parallax-array');
     navigation.routes.forEach(route => {
       const material = route.kind === 'primary' ? routePrimary : routeSecondary;
-      const width = route.kind === 'primary' ? 0.12 : 0.076;
+      const width = babylonRouteMarkingWidth(route.kind);
       route.points.slice(0, -1).forEach((point, index) => {
         const next = route.points[index + 1];
         routeSegment(scene, this.root, material, 'p27-c10-route-' + route.id + '-' + index, scaled(point.x), scaled(point.y), scaled(next.x), scaled(next.y), width);
@@ -326,7 +384,12 @@ export class BabylonParallaxArrayPresentation {
     this.bossCore.isPickable = false;
     this.bossCueRoot.setEnabled(false);
 
-    this.meshCount = this.root.getChildMeshes(false).length;
+    const meshes = this.root.getChildMeshes(false);
+    const shared = new Set(this.premiumSurfaces.materials.values());
+    this.premiumBindingCount = meshes.filter(mesh => mesh.material instanceof PBRMaterial && shared.has(mesh.material)).length;
+    this.meshCount = meshes.length;
+    this.iblTexture = new CubeTexture('/assets/environments/refinery-prefiltered.env', scene, { prefiltered: true });
+    this.iblTexture.gammaSpace = false;
     this.root.setEnabled(false);
 
     const lighting = BABYLON_PARALLAX_ARRAY_LIGHTING;
@@ -364,6 +427,7 @@ export class BabylonParallaxArrayPresentation {
     this.root.setEnabled(true);
     this.setLightingEnabled(true);
     const profile = parallaxArrayRenderProfile(renderBudget.detailScale, this.coarse);
+    enableCount(this.vernierTicks, profile.name === 'performance' ? 0 : this.vernierTicks.length);
     enableCount(this.frames, profile.frameInstances);
     enableCount(this.carriages, profile.carriageInstances);
     enableCount(this.anchors, profile.anchorInstances);
@@ -458,11 +522,12 @@ export class BabylonParallaxArrayPresentation {
       light.intensity = enabled ? (index === 0 ? 5.1 : 4.6) * tierScale : 0;
     });
     const routePulse = 0.86 + Math.sin(state.time * 3.5) * 0.14;
-    this.routeMaterials[0].emissiveColor = colorFromHex(0x9a87cf).scale(0.22 * routePulse);
-    this.routeMaterials[1].emissiveColor = colorFromHex(0x69b7c1).scale(0.13 * routePulse);
+    this.routeMaterials[0].emissiveColor = colorFromHex(0x9a87cf).scale(0.025 * routePulse);
+    this.routeMaterials[1].emissiveColor = colorFromHex(0x69b7c1).scale(0.012 * routePulse);
 
-    this.scene.environmentTexture = null;
-    this.scene.environmentIntensity = 0;
+    const iblReady = this.iblTexture.isReady();
+    this.scene.environmentTexture = iblReady ? this.iblTexture : null;
+    this.scene.environmentIntensity = iblReady ? (renderBudget.tierName === 'performance' ? 0.26 : 0.48) : 0;
     this.scene.imageProcessingConfiguration.toneMappingEnabled = true;
     this.scene.imageProcessingConfiguration.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
     this.scene.imageProcessingConfiguration.exposure = lighting.exposure * (lowVisibility ? 1.04 : 1);
@@ -472,7 +537,17 @@ export class BabylonParallaxArrayPresentation {
     const gravity = gravityValues.map(value => value.toFixed(2)).join('>');
     const baselineServos = state.objects.filter(object => object.id.startsWith('baseline-anchor-') && object.active && object.hp > 0).length;
     const pbrCount = this.scene.materials.filter(item => item instanceof PBRMaterial).length;
-    this.canvas.dataset.babylonEnvironmentState = 'ready';
+    const premiumReady = BABYLON_PARALLAX_ARRAY_PREMIUM_SURFACES.every(id => {
+      const material = this.premiumSurfaces.get(id);
+      return material.albedoTexture?.isReady() && material.bumpTexture?.isReady()
+        && material.metallicTexture?.isReady() && (id !== 'emissive-fixture' || material.emissiveTexture?.isReady());
+    });
+    this.canvas.dataset.parallaxPremiumAssetState = premiumReady ? 'ready' : 'loading';
+    this.canvas.dataset.parallaxPremiumBindings = String(this.premiumBindingCount);
+    this.canvas.dataset.parallaxPremiumSurfaces = BABYLON_PARALLAX_ARRAY_PREMIUM_SURFACES.join(',');
+    this.canvas.dataset.babylonRouteMarkingProfile = 'parallax-recessed-baseline-inlay';
+    this.canvas.dataset.babylonRouteMarkingMaxWidth = String(BABYLON_ROUTE_MARKING_WIDTHS.primary);
+    this.canvas.dataset.babylonEnvironmentState = premiumReady && iblReady ? 'ready' : 'loading';
     this.canvas.dataset.environmentVisual = 'procedural-parallax-array-babylon';
     this.canvas.dataset.environmentKit = 'baseline-pylon,reference-frame,mass-carriage,shear-anchor,reference-console,reference-shear,wayfinding,boss-cue';
     this.canvas.dataset.environmentInstances = String(this.meshCount + this.objectCues.size);
@@ -518,12 +593,12 @@ export class BabylonParallaxArrayPresentation {
     this.canvas.dataset.babylonLightingProfile = lighting.id;
     this.canvas.dataset.babylonMaterialIntent = 'metrology-composite-pbr+graphite-structure+reference-violet+cyan-readout+shared-world-pbr';
     this.canvas.dataset.babylonLightingBudget = 'tier:' + renderBudget.tierName + '|practical:' + practicalCount + '|shadows:off';
-    this.canvas.dataset.environmentIbl = 'off:parallax-array';
+    this.canvas.dataset.environmentIbl = iblReady ? 'shared-prefiltered:ready' : 'shared-prefiltered:loading';
     this.canvas.dataset.environmentLighting = 'parallax-array-violet-key+cyan-rim+contact:player+enemy+practical:' + practicalCount + '+shadow:off';
     this.canvas.dataset.environmentShadowBudget = 'off:parallax-array-babylon';
     this.canvas.dataset.environmentTone = 'aces-' + this.scene.imageProcessingConfiguration.exposure.toFixed(2) + '+graphite-neutral+reference-violet';
     this.canvas.dataset.locationLighting = 'parallax-array:reference-violet:aces-' + this.scene.imageProcessingConfiguration.exposure.toFixed(2);
-    this.canvas.dataset.babylonPbrMaterials = 'pbr:' + pbrCount + '|parallax-array:' + this.materials.length;
+    this.canvas.dataset.babylonPbrMaterials = 'pbr:' + pbrCount + '|parallax-array:' + (this.ownedMaterials.length + this.premiumSurfaces.materials.size);
     this.canvas.dataset.renderTier = renderBudget.tierName;
     this.canvas.dataset.graphicsQuality = renderBudget.qualityMode;
   }
@@ -533,6 +608,14 @@ export class BabylonParallaxArrayPresentation {
     this.released = true;
     this.root.setEnabled(false);
     this.setLightingEnabled(false);
+    // Retain the decoded cube for re-entry, but never detach another map's IBL.
+    if (this.scene.environmentTexture === this.iblTexture) {
+      this.scene.environmentTexture = null;
+      this.scene.environmentIntensity = 0;
+    }
+    delete this.canvas.dataset.parallaxPremiumAssetState;
+    delete this.canvas.dataset.parallaxPremiumBindings;
+    delete this.canvas.dataset.parallaxPremiumSurfaces;
     this.canvas.dataset.babylonParallaxArrayRelease = reason;
   }
 
@@ -540,7 +623,9 @@ export class BabylonParallaxArrayPresentation {
     this.release('renderer-dispose');
     this.root.getChildMeshes(false).forEach(mesh => mesh.dispose());
     this.root.dispose();
-    this.materials.forEach(item => item.dispose());
+    this.iblTexture.dispose();
+    this.ownedMaterials.forEach(item => item.dispose());
+    this.premiumSurfaces.dispose();
     this.shearMaterial.dispose();
     this.bossCueMaterial.dispose();
     this.hemisphere.dispose();
@@ -564,7 +649,7 @@ export class BabylonParallaxArrayPresentation {
           ? MeshBuilder.CreateCylinder('p27-c10-' + label + '-' + object.id, { height: 0.92, diameter: 0.46, tessellation: 12 }, this.scene)
           : MeshBuilder.CreateBox('p27-c10-' + label + '-' + object.id, { width: 0.70, height: 0.82, depth: 0.52 }, this.scene);
         mesh.parent = this.objectCueRoot;
-        mesh.material = label.includes('pylon') || label.includes('servo') ? this.materials[3] : this.materials[4];
+        mesh.material = label.includes('pylon') || label.includes('servo') ? this.violet : this.cyan;
         mesh.isPickable = false;
         this.objectCues.set(object.id, mesh);
       }

@@ -491,7 +491,7 @@ export class BabylonCombatRenderer implements CombatGraphicsBackend {
   private latticeAnnexPresentation: BabylonLatticeAnnexPresentation | null = null;
   private readonly momentumExchangePresentation: BabylonMomentumExchangePresentation;
   private readonly cryoReservePresentation: BabylonCryoReservePresentation;
-  private readonly parallaxArrayPresentation: BabylonParallaxArrayPresentation;
+  private parallaxArrayPresentation: BabylonParallaxArrayPresentation | null = null;
   private readonly perseidCapstonePresentation: BabylonPerseidCapstonePresentation;
   private readonly refineryLighting: BabylonRefineryLighting;
   private readonly refineryReflectionProbes: BabylonRefineryReflectionProbes;
@@ -549,7 +549,6 @@ export class BabylonCombatRenderer implements CombatGraphicsBackend {
     this.solarYardPresentation = new BabylonSolarYardPresentation(scene, canvas, qualityCoarse);
     this.momentumExchangePresentation = new BabylonMomentumExchangePresentation(scene, canvas, qualityCoarse);
     this.cryoReservePresentation = new BabylonCryoReservePresentation(scene, canvas, qualityCoarse);
-    this.parallaxArrayPresentation = new BabylonParallaxArrayPresentation(scene, canvas, qualityCoarse);
     this.perseidCapstonePresentation = new BabylonPerseidCapstonePresentation(scene, canvas, qualityCoarse);
     this.refineryLighting = new BabylonRefineryLighting(scene, canvas);
     this.refineryReflectionProbes = new BabylonRefineryReflectionProbes(scene, canvas);
@@ -746,7 +745,7 @@ export class BabylonCombatRenderer implements CombatGraphicsBackend {
       this.latticeAnnexPresentation?.release('scenario-exit');
       this.momentumExchangePresentation.release('scenario-exit');
       this.cryoReservePresentation.release('scenario-exit');
-      this.parallaxArrayPresentation.release('scenario-exit');
+      this.parallaxArrayPresentation?.release('scenario-exit');
       this.perseidCapstonePresentation.release('scenario-exit');
       this.k91CapstonePresentation.release('scenario-exit');
       this.orphelineCapstonePresentation.release('scenario-exit');
@@ -771,14 +770,14 @@ export class BabylonCombatRenderer implements CombatGraphicsBackend {
       this.latticeAnnexPresentation?.release('scenario-switch');
       this.momentumExchangePresentation.release('scenario-switch');
       this.cryoReservePresentation.release('scenario-switch');
-      this.parallaxArrayPresentation.release('scenario-switch');
+      this.parallaxArrayPresentation?.release('scenario-switch');
       this.ensureRefineryEnvironment(state, budget.detailScale);
     } else {
       this.refineryLighting.setEnabled(false);
       this.refineryPostProcessing.release('scenario-switch');
       this.releaseRefineryEnvironment('scenario-switch');
       if (!cryoReserveScenario) this.cryoReservePresentation.release('scenario-switch');
-      if (!parallaxArrayScenario) this.parallaxArrayPresentation.release('scenario-switch');
+      if (!parallaxArrayScenario) this.parallaxArrayPresentation?.release('scenario-switch');
       if (orbitalStationScenario) {
         this.damagedVesselPresentation.release('scenario-switch');
         this.spinHabitatPresentation.release('scenario-switch');
@@ -903,6 +902,7 @@ export class BabylonCombatRenderer implements CombatGraphicsBackend {
     } else if (cryoReserveScenario) {
       this.cryoReservePresentation.sync(state, budget, mission.conditions.includes('low-visibility'));
     } else {
+      this.parallaxArrayPresentation ??= new BabylonParallaxArrayPresentation(this.scene, this.canvas, false);
       this.parallaxArrayPresentation.sync(state, budget, mission.conditions.includes('low-visibility'));
     }
     if (mission.megastructure === 'generation-ship') {
@@ -1022,7 +1022,7 @@ export class BabylonCombatRenderer implements CombatGraphicsBackend {
     this.latticeAnnexPresentation?.dispose();
     this.momentumExchangePresentation.dispose();
     this.cryoReservePresentation.dispose();
-    this.parallaxArrayPresentation.dispose();
+    this.parallaxArrayPresentation?.dispose();
     this.perseidCapstonePresentation.dispose();
     this.k91CapstonePresentation.dispose();
     this.orphelineCapstonePresentation.dispose();
@@ -1448,8 +1448,9 @@ export class BabylonCombatRenderer implements CombatGraphicsBackend {
     const annexActorLift = this.canvas.dataset.babylonScenario === 'lattice-annex' ? 0.24 : 0;
     const momentumActorLift = this.canvas.dataset.babylonScenario === 'momentum-exchange' ? 0.15 : 0;
     const cryoActorLift = this.canvas.dataset.babylonScenario === 'cryo-reserve' ? 0.34 : 0;
+    const parallaxActorLift = this.canvas.dataset.babylonScenario === 'parallax-array' ? 0.28 : 0;
     this.operatorAccentMaterial.emissiveColor.copyFrom(operatorColor.scale(
-      0.18 + annexActorLift + momentumActorLift + cryoActorLift + Math.min(0.35, heat * 0.16 + flash * 0.12),
+      0.18 + annexActorLift + momentumActorLift + cryoActorLift + parallaxActorLift + Math.min(0.35, heat * 0.16 + flash * 0.12),
     ));
     this.weaponAccentMaterial.diffuseColor.copyFrom(weaponColor.scale(0.5));
     this.weaponAccentMaterial.emissiveColor.copyFrom(weaponColor.scale(
@@ -2038,15 +2039,16 @@ export class BabylonCombatRenderer implements CombatGraphicsBackend {
     const annexContrast = this.canvas.dataset.babylonScenario === 'lattice-annex';
     const momentumContrast = this.canvas.dataset.babylonScenario === 'momentum-exchange';
     const cryoContrast = this.canvas.dataset.babylonScenario === 'cryo-reserve';
+    const parallaxContrast = this.canvas.dataset.babylonScenario === 'parallax-array';
     // Cool rim contribution makes dark enemy armor distinguishable from the
     // cryogenic deck without turning timed orange attack rings into decoration.
     visual.shellMaterial.emissiveColor = colorFromHex(enemyRoleColors[visual.role]).scale(
-      annexContrast ? 0.22 : cryoContrast ? 0.43 : momentumContrast ? 0.18 : 0.06)
+      annexContrast ? 0.22 : cryoContrast ? 0.43 : parallaxContrast ? 0.32 : momentumContrast ? 0.18 : 0.06)
       .add(cryoContrast ? colorFromHex(0xa6d8e8).scale(0.27) : Color3.Black());
     visual.headMaterial.emissiveColor = colorFromHex(0xb99080).scale(
-      annexContrast ? 0.13 : cryoContrast ? 0.34 : momentumContrast ? 0.10 : 0);
+      annexContrast ? 0.13 : cryoContrast ? 0.34 : parallaxContrast ? 0.24 : momentumContrast ? 0.10 : 0);
     visual.accentMaterial.emissiveColor = colorFromHex(enemyRoleColors[visual.role]).scale(
-      (annexContrast ? 0.42 : cryoContrast ? 0.72 : momentumContrast ? 0.34 : 0.22)
+      (annexContrast ? 0.42 : cryoContrast ? 0.72 : parallaxContrast ? 0.58 : momentumContrast ? 0.34 : 0.22)
       + damage.hit * 0.32 + damage.armorBreak * 0.24,
     );
   }

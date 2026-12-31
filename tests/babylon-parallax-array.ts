@@ -1,6 +1,17 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
+import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
+import { InternalTexture, InternalTextureSource } from '@babylonjs/core/Materials/Textures/internalTexture';
+import { Scene } from '@babylonjs/core/scene';
+import { babylonRouteMarkingWidth } from '../src/game/babylonRouteMarkings';
+import { createDefaultCampaign } from '../src/game/campaign';
+import { applyEncounterLayout } from '../src/game/encounters';
+import { getParallaxDebtContract } from '../src/game/parallaxDebt';
+import { AdaptiveRenderBudget } from '../src/game/renderQuality';
+import { createSimulation } from '../src/game/sim';
 import {
+  BabylonParallaxArrayPresentation,
   BABYLON_PARALLAX_ARRAY_IDENTITY,
   BABYLON_PARALLAX_ARRAY_LIGHTING,
   parallaxArrayRenderProfile,
@@ -123,6 +134,104 @@ assert.ok(workflow.includes('BROWSER_E2E_GRAPHICS_PATH=babylon BROWSER_E2E_LOCAT
 assert.ok(workflow.includes('p27c10-parallax-array.png'));
 assert.ok(pkg.scripts['test:babylon-parallax-array']);
 assert.ok(pkg.scripts.build.includes('npm run test:babylon-parallax-array'));
+
+// Inspect real Babylon geometry and material assignments. The browser proof
+// separately covers texture decoding and the appearance of the lit scene.
+const engine = new NullEngine();
+const scene = new Scene(engine);
+// NullEngine has no browser network stack. Hold the cube map pending until
+// the first sync to exercise the loading gate independently of PBR bindings.
+const cube = new InternalTexture(engine, InternalTextureSource.Cube);
+engine.createCubeTexture = url => {
+  assert.equal(url, '/assets/environments/refinery-prefiltered.env');
+  return cube;
+};
+const canvas = { dataset: {} } as HTMLCanvasElement;
+const array = new BabylonParallaxArrayPresentation(scene, canvas, true);
+const state = createSimulation();
+const campaign = createDefaultCampaign();
+Object.assign(campaign.story.parallaxDebt, { status: 'active', step: 2 });
+const contract = getParallaxDebtContract(campaign, 15);
+assert.ok(contract && contract.location === 'parallax-array');
+applyEncounterLayout(state, contract);
+const high = new AdaptiveRenderBudget(true).sample(1000 / 60, 1, 'flagship');
+const low = new AdaptiveRenderBudget(true).sample(1000 / 60, 0.5, 'performance');
+const visible = (prefix: string) => scene.meshes.filter(mesh => mesh.name.startsWith(prefix) && mesh.isEnabled());
+array.sync(state, high, false);
+assert.equal(canvas.dataset.babylonEnvironmentState, 'loading');
+assert.equal(canvas.dataset.environmentIbl, 'shared-prefiltered:loading');
+cube.isReady = true;
+array.sync(state, high, false);
+assert.equal(canvas.dataset.babylonEnvironmentState, 'ready');
+assert.equal(canvas.dataset.environmentIbl, 'shared-prefiltered:ready');
+assert.ok(scene.environmentTexture);
+assert.equal(canvas.dataset.babylonRouteMarkingProfile, 'parallax-recessed-baseline-inlay');
+const bound = visible('').filter(mesh => mesh.material?.name.startsWith('premium-pbr:'));
+assert.ok(bound.length >= 75, 'flagship premium binding budget');
+assert.equal(Number(canvas.dataset.parallaxPremiumBindings), bound.length);
+const fixture = scene.getMaterialByName('premium-pbr:emissive-fixture');
+assert.ok(fixture instanceof PBRMaterial && fixture.emissiveTexture);
+const emissive = fixture.emissiveTexture;
+fixture.emissiveTexture = null;
+array.sync(state, high, false);
+assert.equal(canvas.dataset.babylonEnvironmentState, 'loading', 'missing fixture map must block readiness');
+fixture.emissiveTexture = emissive;
+array.sync(state, high, false);
+assert.equal(canvas.dataset.babylonEnvironmentState, 'ready');
+assert.equal(canvas.dataset.environmentReferenceNodes, 'armed:0/3');
+assert.equal(visible('p27-c10-shear-disc-').length, 0);
+for (const route of navigation.routes) {
+  const segments = visible('p27-c10-route-' + route.id + '-');
+  assert.equal(segments.length, route.points.length - 1);
+  for (const segment of segments) {
+    const width = segment.getBoundingInfo().boundingBox.extendSize.z * 2 * segment.scaling.z;
+    assert.ok(Math.abs(width - babylonRouteMarkingWidth(route.kind)) < 1e-5, segment.name);
+    assert.ok(width <= 0.161, 'oversized inlay ' + segment.name);
+  }
+}
+for (const [prefix, count, surface] of [
+  ['p27-c10-parallax-floor-mesh', 1, 'deck-plate'],
+  ['p28-g9-pylon-isolator-', 3, 'polymer-rubber'],
+  ['p28-g9-pylon-turntable-', 3, 'bare-metal'],
+  ['p28-g9-pylon-index-', 3, 'emissive-fixture'],
+  ['p28-g9-frame-optic-', 3, 'bare-metal'],
+  ['p28-g9-carriage-encoder-', 3, 'painted-metal'],
+] as const) {
+  const meshes = visible(prefix);
+  assert.equal(meshes.length, count, prefix);
+  for (const mesh of meshes) {
+    assert.equal(mesh.isPickable, false);
+    const material = mesh.material;
+    assert.ok(material instanceof PBRMaterial);
+    assert.equal(material.name, 'premium-pbr:' + surface);
+    assert.ok(material.albedoTexture && material.bumpTexture && material.metallicTexture);
+    if (surface === 'emissive-fixture') assert.ok(material.emissiveTexture);
+  }
+}
+const initialMeshCount = scene.meshes.length;
+assert.equal(visible('p28-g9-vernier-tick-').length, 15);
+state.objects.find(object => object.id === 'reference-node-a')!.exposed = true;
+Object.assign(state.hazards[0], { active: true, kind: 'vectorWash', x: 980, y: 420, radius: 120 });
+array.sync(state, low, true);
+assert.equal(canvas.dataset.environmentReferenceNodes, 'partial:1/3');
+assert.equal(canvas.dataset.environmentHazardMode, 'reference-shear');
+assert.equal(visible('p27-c10-shear-disc-').length, 1);
+assert.equal(visible('p27-c10-pylon-core-').length, 3);
+assert.ok(scene.getMeshByName('p27-c10-pylon-core-0')!.scaling.x > scene.getMeshByName('p27-c10-pylon-core-1')!.scaling.x);
+assert.equal(visible('p28-g9-vernier-tick-').length, 0);
+assert.equal(visible('p28-g9-frame-optic-').length, 2);
+array.release('test-exit');
+assert.equal(scene.environmentTexture, null);
+assert.equal(visible('p28-g9-').length, 0);
+array.sync(state, high, false);
+assert.equal(visible('p28-g9-vernier-tick-').length, 15);
+assert.ok(scene.environmentTexture, 're-entry must restore environment lighting');
+assert.equal(scene.meshes.length, initialMeshCount, 're-entry must reuse hardware');
+array.dispose();
+assert.equal(scene.meshes.length, 0);
+assert.ok(!scene.materials.some(material => material.name.startsWith('premium-pbr:')));
+scene.dispose();
+engine.dispose();
 
 console.log('BABYLON_PARALLAX_ARRAY_PASS identity=baseline-pylons|metrology-composite|reference-violet|inertial-reference routes='
   + navigation.routes.length + ' landmarks=' + navigation.landmarks.map(item => item.label).join('|') + ' shear=8s>19s references=3');

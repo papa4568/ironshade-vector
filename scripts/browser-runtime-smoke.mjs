@@ -1922,6 +1922,92 @@ async function p27C9BabylonCryoReserveAudit() {
   return state;
 }
 
+async function deployTargetContract() {
+  const targetSelected = await evaluate(`(() => {
+    const target = ${JSON.stringify(targetLocation)};
+    const button = [...document.querySelectorAll('button[data-location]')].find(candidate => candidate.dataset.location === target);
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  })()`);
+  if (!targetSelected) throw new Error(`Target contract ${targetLocation} was not available on the fresh Contract Board.`);
+  await waitFor(`[...document.querySelectorAll('button[data-location]')].some(button => button.dataset.location === ${JSON.stringify(targetLocation)} && button.classList.contains('selected'))`, `${targetLocation} contract selection`);
+
+  await keyboardActivateButton('Deploy Selected Contract');
+}
+
+// Opt-in high-tier mobile evidence. Keep the ordinary adaptive smoke independent.
+async function captureParallaxGameplay() {
+  const ready = `(() => {
+    const d = document.querySelector('canvas')?.dataset;
+    return d?.babylonScenario === 'parallax-array' && d.babylonBackend === 'webgl2'
+      && d.p28FlagshipCapture === 'high-tier-qa-visual-only' && d.renderTier === 'high'
+      && d.babylonEnvironmentState === 'ready' && d.parallaxPremiumAssetState === 'ready'
+      && Number(d.parallaxPremiumBindings) >= 75 && d.environmentIbl === 'shared-prefiltered:ready'
+      && d.parallaxPremiumSurfaces === 'deck-plate,painted-metal,bare-metal,polymer-rubber,emissive-fixture'
+      && d.babylonRouteMarkingProfile === 'parallax-recessed-baseline-inlay'
+      && Number(d.babylonRouteMarkingMaxWidth) > 0 && Number(d.babylonRouteMarkingMaxWidth) <= 0.16
+      && d.missionVisualReadiness === 'ready' && d.missionVisualMode === 'authored'
+      && d.babylonSharedWorldArtState === 'ready'
+      && d.babylonSharedWorldAssets?.split(',').every(id => id.endsWith('-lod0'))
+      && Number(d.babylonSharedWorldMappedCount) > 0
+      && d.babylonSharedWorldAuthoredCount === d.babylonSharedWorldMappedCount
+      && Number(d.babylonSharedWorldPendingCount) === 0 && Number(d.babylonSharedWorldFailedCount) === 0
+      && Number(d.babylonSharedWorldFallbackCount) === 0 && Number(d.enemyActive) > 0;
+  })()`;
+  const awaitScene = async label => {
+    try {
+      await waitFor(ready, label, 90_000);
+    } catch (error) {
+      const fields = await evaluate(`Object.fromEntries(Object.entries(document.querySelector('canvas')?.dataset ?? {})
+        .filter(([key]) => /^(parallaxPremium|babylonSharedWorld|babylonRouteMarking|missionVisual|renderTier|environmentIbl|babylonScenario|p28FlagshipCapture)/.test(key)))`);
+      throw new Error(String(error) + ' Parallax readiness=' + JSON.stringify(fields));
+    }
+  };
+  await awaitScene('Parallax flagship authored scene');
+  await evaluate("window.dispatchEvent(new Event('ironshade:p27d5-return-to-hub'))");
+  await waitFor(`!document.querySelector('canvas') && [...document.querySelectorAll('button')].some(b =>
+    (b.getAttribute('aria-label') || b.textContent || '').trim().toLowerCase() === 'operations')`, 'Parallax exit');
+  await keyboardActivateButton('Operations');
+  await waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent?.trim().toLowerCase() === 'contracts')`, 'Parallax Operations');
+  await keyboardActivateButton('Contracts');
+  await waitFor(`Boolean(document.querySelector('button[data-location="parallax-array"]:enabled'))`, 'Parallax re-entry contract');
+  await deployTargetContract();
+  await awaitScene('Parallax re-entry authored scene');
+  console.log('BROWSER_P28G9_PARALLAX_REENTRY_PASS tier=high');
+  const captureFrame = async phase => {
+    const path = screenshotPath.replace(/\.png$/i, '') + '-' + phase + '.png';
+    const provenance = await evaluate("({ ...document.querySelector('canvas').dataset })");
+    await captureScreenshot(path);
+    if (!await evaluate(ready)) throw new Error('Parallax readiness lost during ' + phase);
+    await writeFile(path.replace(/\.png$/i, '.json'), JSON.stringify(provenance, null, 2));
+  };
+  await captureFrame('normal');
+
+  const input = await evaluate(`(() => {
+    const view = document.querySelector('canvas').getBoundingClientRect();
+    const fire = document.querySelector('.fire-button:enabled')?.getBoundingClientRect();
+    if (!fire?.width || !fire.height) return null;
+    return {
+      aim: { id: 1, x: view.left + view.width * 0.68, y: view.top + view.height * 0.50 },
+      fire: { id: 2, x: fire.left + fire.width / 2, y: fire.top + fire.height / 2 },
+    };
+  })()`);
+  if (!input) throw new Error('Parallax live FIRE control unavailable');
+  const shots = "Number(document.querySelector('.game-root')?.dataset.weaponShots)";
+  const before = await evaluate(shots);
+  await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [input.aim] });
+  try {
+    await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [input.aim, input.fire] });
+    await waitFor(shots + ' > ' + before, 'Parallax live weapon shot', 10_000);
+    await awaitScene('Parallax active combat readiness');
+    await captureFrame('action');
+    console.log('BROWSER_P28G9_PARALLAX_CAPTURE_PASS reentry=true shots=' + before + '->' + await evaluate(shots));
+  } finally {
+    await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+}
+
 async function p27C10BabylonParallaxArrayAudit() {
   await waitFor(
     "(() => { const canvas = document.querySelector('canvas'); return"
@@ -4848,17 +4934,7 @@ try {
     console.log('BROWSER_PARALLAX_ARRAY_SEED_PASS parallaxDebt=active step=2 level>=15 stage=predeploy');
   }
 
-  const targetSelected = await evaluate(`(() => {
-    const target = ${JSON.stringify(targetLocation)};
-    const button = [...document.querySelectorAll('button[data-location]')].find(candidate => candidate.dataset.location === target);
-    if (!button || button.disabled) return false;
-    button.click();
-    return button.classList.contains('selected') || true;
-  })()`);
-  if (!targetSelected) throw new Error(`Target contract ${targetLocation} was not available on the fresh Contract Board.`);
-  await waitFor(`[...document.querySelectorAll('button[data-location]')].some(button => button.dataset.location === ${JSON.stringify(targetLocation)} && button.classList.contains('selected'))`, `${targetLocation} contract selection`);
-
-  await keyboardActivateButton('Deploy Selected Contract');
+  await deployTargetContract();
   await waitFor(`Boolean(document.querySelectorAll('canvas').length > 0 && (document.querySelector('[data-presentation="deployment"]') || document.querySelector('.transient-alert-lane.event')))`, 'Combat surface');
   await waitFor(`Boolean(document.querySelector('.game-root[data-mission-presentation="non-blocking-cues"]') && (document.querySelector('[data-presentation="deployment"]') || document.querySelector('.transient-alert-lane.event')))`, 'P15-C deployment presentation');
   const p15MissionPresentation = await evaluate(`(() => {
@@ -4894,6 +4970,11 @@ try {
     else if (targetLocation === 'cryo-reserve') await p27C9BabylonCryoReserveAudit();
     else if (targetLocation === 'parallax-array') await p27C10BabylonParallaxArrayAudit();
     else await p27A2BabylonBackendAudit();
+    if (targetLocation === 'parallax-array' && viewportMode === 'mobile-landscape'
+      && new URL(navigationUrl).searchParams.get('p28FlagshipVisualQa') === '1'
+      && new URL(navigationUrl).searchParams.get('p27d5Lifecycle') === '1') {
+      await captureParallaxGameplay();
+    }
     await performanceDiagnosticsAudit();
     if (pageExceptions.length > 0) {
       throw new Error(`P27-A2 Babylon comparison observed uncaught page exceptions: ${JSON.stringify(pageExceptions)}`);

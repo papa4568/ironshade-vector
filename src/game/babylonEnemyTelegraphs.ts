@@ -489,9 +489,10 @@ export class BabylonEnemyTelegraphs {
     const sourceDiameter = enemy.role === 'boss' ? 2.3 : enemy.role === 'elite' ? 1.55 : 1.15;
     visual.sourceRing.scaling.set(sourceDiameter, sourceDiameter, sourceDiameter);
     const annexWarning = this.canvas.dataset.babylonScenario === 'lattice-annex';
+    const parallaxWarning = this.canvas.dataset.babylonScenario === 'parallax-array';
     for (const tick of visual.annexAttackTicks) {
-      tick.setEnabled(annexWarning || momentumWarning || cryoWarning);
-      tick.scaling.setAll(annexWarning || momentumWarning || cryoWarning ? 1 + 0.18 * Math.sin(state.time * 10) : 1);
+      tick.setEnabled(annexWarning || momentumWarning || cryoWarning || parallaxWarning);
+      tick.scaling.setAll(annexWarning || momentumWarning || cryoWarning || parallaxWarning ? 1 + 0.18 * Math.sin(state.time * 10) : 1);
     }
 
     let direction = normalizedDirection(enemy.telegraphAim.x, enemy.telegraphAim.y);

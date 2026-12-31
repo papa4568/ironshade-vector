@@ -157,7 +157,7 @@ assert.ok(g7Hud.includes('.game-root[data-location="momentum-exchange"] .transie
 assert.ok(babylon.includes("const momentumActorLift = this.canvas.dataset.babylonScenario === 'momentum-exchange'"));
 assert.ok(babylon.includes("const momentumContrast = this.canvas.dataset.babylonScenario === 'momentum-exchange'"));
 assert.ok(readFileSync('src/game/babylonWorldPresentation.ts', 'utf8')
-  .includes("|| mission.location === 'momentum-exchange' || mission.location === 'cryo-reserve';"));
+  .includes("|| mission.location === 'momentum-exchange' || mission.location === 'cryo-reserve'"));
 
 const validG7Proof = {
   capturedRoute: 'momentum-exchange', backend: 'webgl2', tier: 'high',
@@ -205,7 +205,7 @@ assert.ok(renderWorldSource.includes("this.canvas.dataset.babylonScenario === 'm
 assert.ok(renderWorldSource.includes("hazard.kind === 'vectorWash'"));
 assert.ok(renderWorldSource.includes('momentumWash ? 0xf0a876'));
 assert.ok(attackSource.includes('visual.sideA.material = momentumWarning || cryoWarning ? visual.laneMaterial : visual.attackMaterial'));
-assert.ok(attackSource.includes('tick.setEnabled(annexWarning || momentumWarning || cryoWarning)'));
+assert.ok(attackSource.includes('tick.setEnabled(annexWarning || momentumWarning || cryoWarning || parallaxWarning)'));
 assert.ok(g7Hud.includes('.game-root[data-location="momentum-exchange"] .target-readout'));
 assert.ok(g7Hud.includes('.game-root[data-location="momentum-exchange"] .transient-alert-lane:not([data-presentation="deployment"])'));
 assert.ok(g7Hud.includes('left: 43%'));
